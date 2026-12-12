@@ -54,7 +54,13 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - run: npm ci
-      - run: npm run tauri build -- --config src-tauri/gen/runtime-installer/tauri-runtime.json -- --locked
+      - name: Build native bundles
+        env:
+          # Ad-hoc sign macOS app bundles so Tauri seals Contents/_CodeSignature/CodeResources
+          # before packaging the DMG; without this, linker-signed arm64 binaries fail codesign
+          # verification ("code has no resources") and macOS reports the app as damaged.
+          APPLE_SIGNING_IDENTITY: ${{ runner.os == 'macOS' && '-' || '' }}
+        run: npm run tauri build -- --config src-tauri/gen/runtime-installer/tauri-runtime.json -- --locked
       - name: Check native Linux installer and license resources
         if: runner.os == 'Linux'
         run: |
@@ -69,13 +75,16 @@ jobs:
           for license in LICENSE NOTICE third-party/uv/LICENSE-MIT third-party/uv/LICENSE-APACHE; do
             test -s "$resources/$license" || { echo "Missing package resource: $license"; exit 1; }
           done
-      - name: Check macOS application includes executable installer
+      - name: Check macOS application includes executable installer and valid bundle signature
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          helper="$(find target/release/bundle/macos -path '*/Contents/MacOS/coding-tools-mcp-uv' -type f)"
-          test -n "$helper" && test -x "$helper"
+          app="$(find target/release/bundle/macos -maxdepth 1 -name '*.app' -type d)"
+          test -n "$app"
+          helper="$app/Contents/MacOS/coding-tools-mcp-uv"
+          test -f "$helper" && test -x "$helper"
           "$helper" --version
+          codesign --verify --deep --strict --verbose=2 "$app"
       - uses: actions/upload-artifact@v6
         with:
           name: native-bundles-${{ matrix.os }}
