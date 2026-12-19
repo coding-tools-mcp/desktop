@@ -408,7 +408,7 @@ for (const viewport of [
       ).toBeVisible();
       await expect(
         publicEndpoint.locator(".connection-config-actions button"),
-      ).toHaveCount(tunnelFailure ? 3 : 2);
+      ).toHaveCount(tunnelFailure ? 3 : 0);
       if (tunnelFailure)
         await expect(
           publicEndpoint.getByText(
@@ -422,7 +422,7 @@ for (const viewport of [
         `connections-${state}-${viewport.width}-test-fixture`,
       );
 
-      // Both disabled public actions and live local/retry controls must remain
+      // In a failed tunnel, disabled copy actions and live retry controls must remain
       // fully scrollable into view; trial clicks also detect obstructed targets.
       for (const button of await page
         .locator(".connection-config-actions button")
@@ -431,15 +431,25 @@ for (const viewport of [
         await expect(button).toBeInViewport({ ratio: 1 });
         if (await button.isEnabled()) await button.click({ trial: true });
       }
-      await expect(
-        publicEndpoint.getByRole("button", {
-          name: "Copy config",
-          exact: true,
-        }),
-      ).toBeDisabled();
-      await expect(
-        publicEndpoint.getByRole("button", { name: "View configuration" }),
-      ).toBeDisabled();
+      if (tunnelFailure) {
+        await expect(
+          publicEndpoint.getByRole("button", {
+            name: "Copy config",
+            exact: true,
+          }),
+        ).toBeDisabled();
+        await expect(
+          publicEndpoint.getByRole("button", { name: "View configuration" }),
+        ).toBeDisabled();
+      } else {
+        await expect(publicEndpoint.getByRole("button")).toHaveCount(0);
+        await expect(
+          publicEndpoint.getByText("Public access requires authentication."),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("button", { name: "Show credentials" }),
+        ).toHaveCount(0);
+      }
       await local
         .getByRole("button", { name: "Copy config", exact: true })
         .click();

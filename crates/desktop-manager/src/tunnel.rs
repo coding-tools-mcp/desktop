@@ -78,7 +78,7 @@ pub fn start_supervised(
     state: &Path,
     supervisor: Option<&Path>,
 ) -> Result<(ManagedProcess, String)> {
-    let mut process = spawn_supervised(w, secrets, state, supervisor)?;
+    let mut process = spawn_supervised(w, secrets, state, supervisor, find_program("cloudflared"))?;
     let url = wait_connected(&mut process, w, secrets, state)?;
     Ok((process, url))
 }
@@ -90,8 +90,9 @@ pub(crate) fn spawn_supervised(
     secrets: &Secrets,
     state: &Path,
     supervisor: Option<&Path>,
+    executable: Option<PathBuf>,
 ) -> Result<ManagedProcess> {
-    let executable = find_program("cloudflared")
+    let executable = executable
         .context("Cloudflare connector is not installed. Local MCP remains available.")?;
     let mut cmd = isolated_command(&executable, supervisor);
     cmd.arg("tunnel").arg("--no-autoupdate");
@@ -193,7 +194,7 @@ fn run(executable: &Path, args: &[String], home: &Path, seconds: u64) -> Result<
     Ok(text)
 }
 pub fn login(home: &Path) -> Result<String> {
-    let exe = find_program("cloudflared")
+    let exe = crate::connector::find(home)
         .context("Install the Cloudflare connector before setting up public access.")?;
     run(&exe, &["tunnel".into(), "login".into()], home, 180)?;
     Ok("Cloudflare authorization finished. You can now create a fixed tunnel. The account certificate stays on this computer.".into())
@@ -232,7 +233,7 @@ pub fn setup(
     {
         bail!("Enter a valid public DNS hostname such as mcp.example.com before creating a tunnel");
     }
-    let exe = find_program("cloudflared")
+    let exe = crate::connector::find(home)
         .context("Install the Cloudflare connector before setting up public access.")?;
     let dir = home.join("tunnels");
     private_dir(&dir)?;

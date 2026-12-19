@@ -174,6 +174,24 @@ async fn install_core(state: State<'_, AppManager>, version: String) -> Result<S
     work(state.inner().clone(), move |m| m.install_core(&version)).await
 }
 #[tauri::command]
+async fn install_cloudflared(
+    app: tauri::AppHandle,
+    state: State<'_, AppManager>,
+) -> Result<bool, String> {
+    work(state.inner().clone(), move |m| {
+        let zh = m.settings().language == "zh";
+        let accepted = app.dialog()
+            .message(tr(zh, "Download Cloudflare’s official cloudflared release from GitHub? Desktop will verify the SHA-256 checksum and install a private copy. This does not start a tunnel or change your system PATH.", "从 GitHub 下载 Cloudflare 官方发布的 cloudflared？应用将校验 SHA-256，安装到当前用户的应用目录。不会开启隧道，也不会修改系统 PATH。"))
+            .title(tr(zh, "Install cloudflared?", "安装 cloudflared？"))
+            .buttons(MessageDialogButtons::OkCancelCustom(tr(zh, "Download and install", "下载并安装").into(), tr(zh, "Cancel", "取消").into()))
+            .blocking_show();
+        if accepted {
+            m.install_cloudflared()?;
+        }
+        Ok(accepted)
+    }).await
+}
+#[tauri::command]
 async fn rollback_core(state: State<'_, AppManager>) -> Result<String, String> {
     work(state.inner().clone(), |m| m.rollback_core()).await
 }
@@ -669,6 +687,7 @@ fn main() {
             validate_core_override,
             open_workspace,
             install_core,
+            install_cloudflared,
             open_install_logs,
             open_setup_help,
             rollback_core,

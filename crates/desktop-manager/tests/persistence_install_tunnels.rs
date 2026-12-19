@@ -219,6 +219,22 @@ mod mocked_tools {
     }
 
     #[test]
+    fn installed_environment_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let h = Harness::new();
+        h.uv();
+        h.scenario(json!({}));
+        let (manager, _) = h.manager_with_selected_core();
+        manager.install_core("0.5.0").unwrap();
+        let venv = fs::read_dir(h.home().join("cores"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap();
+        assert_eq!(venv.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+    }
+
+    #[test]
     fn failed_install_preserves_selected_core_and_rollback_target() {
         let h = Harness::new();
         h.uv();

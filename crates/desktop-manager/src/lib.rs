@@ -1,3 +1,4 @@
+mod connector;
 pub mod core;
 pub mod events;
 pub mod gateway;

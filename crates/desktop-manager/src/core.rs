@@ -647,6 +647,9 @@ pub(crate) fn install_with_bundled_uv(
             );
         }
     }
+    // Installers can leave the venv with the process umask. Keep it private
+    // like its parent before probing it or persisting the selection.
+    private_dir(&env)?;
     let path = executable.to_string_lossy().into_owned();
     let output =
         managed_version_output(std::slice::from_ref(&path), &storage.home).map_err(|error| {

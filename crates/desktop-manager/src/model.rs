@@ -229,6 +229,7 @@ pub struct Snapshot {
     pub core_available: bool,
     pub rollback_available: bool,
     pub cloudflared_available: bool,
+    pub cloudflared_install_version: Option<&'static str>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
