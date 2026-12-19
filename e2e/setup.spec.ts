@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { changeError, ipcCalls, mockDesktop } from "./fixtures";
+import { changeError, ipcCalls, mockDesktop, resumeIpc } from "./fixtures";
 import { fixtureSnapshot } from "../src/test/fixtures";
 import { translator } from "../src/i18n";
 
@@ -84,6 +84,7 @@ for (const language of ["en", "zh"] as const) {
       await mockDesktop(page, {
         snapshot,
         errors: { install_cloudflared: failed },
+        heldCommands: ["install_cloudflared"],
       });
       await page.goto("/");
       await button(page, t("Create your first workspace")).click();
@@ -100,6 +101,11 @@ for (const language of ["en", "zh"] as const) {
       expect(await ipcCalls(page, "install_cloudflared")).toHaveLength(0);
       await capture(page, "connector-" + language);
       await install.click();
+      await button(page, t("Continue")).click();
+      await expect(install).toBeDisabled();
+      await resumeIpc(page, "install_cloudflared");
+      await expect(page.getByRole("dialog")).toContainText(t(failed));
+      await button(page, t("Back")).click();
       await expect(page.getByRole("dialog")).toContainText(t(failed));
       await changeError(page, "install_cloudflared");
       await install.click();
@@ -172,6 +178,17 @@ test("editing a remote draft back to local does not store discarded secrets", as
   const access = page.getByRole("textbox", { name: "Access", exact: true });
   await access.click();
   await page.getByRole("option", { name: "Stable public access" }).click();
+  await page
+    .getByRole("textbox", { name: "Authentication", exact: true })
+    .click();
+  await page.getByRole("option", { name: "Browser sign-in (OAuth)" }).click();
+  await expect(
+    page.getByText(/Enter your permanent HTTPS address before saving/),
+  ).toBeVisible();
+  await button(page, "Continue").click();
+  await expect(
+    page.getByText("OAuth requires a stable HTTPS URL."),
+  ).toBeVisible();
   await page.getByLabel("Public HTTPS URL").fill("https://example.com/path");
   await button(page, "Continue").click();
   await expect(
@@ -221,4 +238,59 @@ test("review explains Trusted, keeps keyboard focus, and allows a safe change of
     (await ipcCalls(page, "save_workspace"))[0].args?.workspace,
   ).toMatchObject({ permissionMode: "safe", access: "local" });
   expect(await ipcCalls(page, "start_workspace")).toHaveLength(0);
+});
+
+test("saving a new domain updates the same workspace's DNS confirmation", async ({
+  page,
+}) => {
+  const snapshot = fixtureSnapshot({ stopped: true });
+  const workspace = snapshot.workspaces[0];
+  Object.assign(workspace, {
+    access: "named",
+    auth: "bearer",
+    name: "我的项目",
+    publicUrl: "https://old.example.test",
+  });
+  await mockDesktop(page, { snapshot });
+  await page.goto("/");
+  await button(page, "Connections").click();
+  const hostname = page.getByLabel("Hostname", { exact: true });
+  await expect(hostname).toHaveValue("old.example.test");
+  await button(page, "Edit workspace").click();
+  await page.getByLabel("Public HTTPS URL").fill("https://new.example.test");
+  await button(page, "Save changes").click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(hostname).toHaveValue("new.example.test");
+  await expect(page.getByLabel("Tunnel name")).toHaveValue(
+    /^[a-z0-9][a-z0-9-]*$/,
+  );
+  await button(page, "Create tunnel and DNS").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("new.example.test");
+  await expect(dialog).not.toContainText("old.example.test");
+  expect(await ipcCalls(page, "setup_named_tunnel")).toHaveLength(0);
+});
+
+test("a missing connector does not block a configured workspace's local service", async ({
+  page,
+}) => {
+  const snapshot = fixtureSnapshot({ stopped: true, tunnelFailure: true });
+  snapshot.cloudflaredAvailable = false;
+  await mockDesktop(page, { snapshot });
+  await page.goto("/");
+  await expect(button(page, "Start workspace")).toBeEnabled();
+  await button(page, "Connections").click();
+  await expect(button(page, "Create tunnel and DNS")).toBeDisabled();
+  await button(page, "Start workspace").click();
+  await expect(button(page, "Stop workspace")).toBeEnabled();
+  await expect(page.locator(".local-card")).toContainText(
+    "http://127.0.0.1:8765/mcp",
+  );
+  expect(await ipcCalls(page, "start_workspace")).toHaveLength(1);
+  for (const command of [
+    "install_cloudflared",
+    "save_workspace",
+    "setup_named_tunnel",
+  ])
+    expect(await ipcCalls(page, command)).toHaveLength(0);
 });

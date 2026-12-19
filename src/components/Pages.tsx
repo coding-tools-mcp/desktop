@@ -148,8 +148,14 @@ export function ConnectionsPage({
     if (shownCredentials && !credentials) setCredentials(null);
   }, [shownConfig, config, shownCredentials, credentials]);
   const [tunnelName, setTunnelName] = useState(
-    workspace.tunnelName ||
-      workspace.name.replace(/[^a-zA-Z0-9-]/g, "-").toLowerCase(),
+    () =>
+      workspace.tunnelName ||
+      workspace.name
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 63) ||
+      `desktop-${workspace.id.slice(0, 8)}`,
   );
   const [hostname, setHostname] = useState(() => {
     try {
@@ -213,7 +219,7 @@ export function ConnectionsPage({
   }
   function requestTunnel() {
     if (
-      !/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(tunnelName) ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(tunnelName) ||
       !/^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$/.test(hostname)
     ) {
       setValidation(t("Enter a tunnel name and a valid hostname."));
@@ -232,7 +238,7 @@ export function ConnectionsPage({
           tunnelName,
           hostname,
         );
-        onSaved(saved);
+        if (pageActive.current) onSaved(saved);
         return saved;
       },
       t("Operation completed"),

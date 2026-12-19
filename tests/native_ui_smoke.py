@@ -651,7 +651,11 @@ def run(args) -> None:
             fill("Workspace name", WORKSPACE_NAME)
             fill("Folder path", str(workspace))
             button("Continue").click()
-            text_present("Start local. Share when you are ready.")
+            wait.until(
+                lambda _: input_for_label("Access").get_attribute("value")
+                == "Only this device",
+                message="New workspaces must default to local access",
+            )
             button("Continue").click()
             button("Create workspace").click()
             wait.until(

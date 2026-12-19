@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Alert, Button, Group, Text } from "@mantine/core";
 import { Cloud, Download, ArrowUpRight } from "lucide-react";
 import { api } from "../api";
@@ -8,20 +7,23 @@ import type { Translate } from "../i18n";
 
 export function ConnectorInstaller({
   version,
+  error,
+  setError,
   run,
   busy,
   t,
 }: {
   version?: string | null;
+  error: string;
+  setError: (message: string) => void;
   run: RunAction;
   busy: string;
   t: Translate;
 }) {
-  const [error, setError] = useState("");
   const installing = busy === "install-connector";
   function install() {
-    setError("");
     void run("install-connector", async () => {
+      setError("");
       try {
         return await api.installCloudflared();
       } catch (e) {

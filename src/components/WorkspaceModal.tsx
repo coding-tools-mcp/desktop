@@ -499,7 +499,9 @@ export function WorkspaceModal({
                 ? "This URL changes after a restart. Use a named tunnel for a stable address and browser authentication."
                 : draft.access === "frp"
                   ? "Configure and run your external proxy separately. Desktop verifies the public endpoint."
-                  : "Have a tunnel? Enter its HTTPS address and token. Otherwise, save first and finish in Connections.",
+                  : draft.auth === "oauth"
+                    ? "Enter your permanent HTTPS address before saving. You can set up the tunnel later in Connections."
+                    : "Have a tunnel? Enter its HTTPS address and token. Otherwise, save first and finish in Connections.",
             )}
           </Alert>
           {missingConnector && connectorSetup}

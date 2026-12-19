@@ -1004,6 +1004,43 @@ describe("saved drafts and accessible history", () => {
     },
   );
 
+  it("preserves DNS drafts through status polls but drops confirmation on a route change", async () => {
+    snapshot = fixtureSnapshot({ stopped: true, tunnelFailure: true });
+    await mount();
+    await navigate("Connections");
+    const hostname = () => screen.getByLabelText("Hostname");
+    fireEvent.change(hostname(), { target: { value: "draft.example.test" } });
+    snapshot.statuses[0].checkedAt = "2026-12-19T05:00:00Z";
+    await tick(4000);
+    expect(hostname()).toHaveValue("draft.example.test");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create tunnel and DNS" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("draft.example.test");
+    snapshot.workspaces[0].publicUrl = "https://updated.example.test";
+    await tick(4000);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(hostname()).toHaveValue("updated.example.test");
+    expect(count("setup_named_tunnel")).toBe(0);
+  });
+
+  it("keeps generated tunnel names within the manager limit and accepts saved underscores", async () => {
+    snapshot = fixtureSnapshot({ stopped: true, tunnelFailure: true });
+    const workspace = snapshot.workspaces[0];
+    workspace.name = "A".repeat(90);
+    workspace.tunnelName = "";
+    await mount();
+    await navigate("Connections");
+    expect(screen.getByLabelText("Tunnel name")).toHaveValue("a".repeat(63));
+    workspace.tunnelName = "my_saved_tunnel";
+    await tick(4000);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create tunnel and DNS" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("my_saved_tunnel");
+    expect(count("setup_named_tunnel")).toBe(0);
+  });
+
   it("does not restore a tunnel confirmation's focus after its page is removed", async () => {
     snapshot = fixtureSnapshot({ stopped: true, tunnelFailure: true });
     await mount();

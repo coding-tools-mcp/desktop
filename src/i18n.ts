@@ -34,6 +34,10 @@ const zh: Record<string, string> = {
   "Once the server starts, copy its address or JSON configuration from Connections.":
     "启动服务后，前往「连接」复制服务地址或 JSON 配置。",
   "Finish setup": "继续设置",
+  "You can start the local service now. For public access, install cloudflared in Connections.":
+    "现在就能启动本机服务。如需公网访问，请到「连接」安装 cloudflared。",
+  "Enter your permanent HTTPS address before saving. You can set up the tunnel later in Connections.":
+    "请先填写固定的 HTTPS 地址再保存。隧道可以稍后到「连接」设置。",
   "Public address must be an HTTPS origin with no path, credentials, query or fragment":
     "请输入 HTTPS 域名，不要附加路径、账号、密码、查询参数或锚点。",
   "Enter an HTTPS origin such as https://mcp.example.com":

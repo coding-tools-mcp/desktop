@@ -114,6 +114,8 @@ export default function App() {
   const [selected, setSelected] = useState("");
   const [page, setPage] = useState<Page>("Dashboard");
   const [loadError, setLoadError] = useState("");
+  // One system-wide download may span multiple wizard steps or pages.
+  const [connectorError, setConnectorError] = useState("");
   const [feedback, setFeedback] = useState<{
     kind: "success" | "error";
     message: string;
@@ -192,6 +194,7 @@ export default function App() {
         const next = await api.snapshot();
         if (!mounted.current || sequence !== request.current) return;
         setSnapshot(next);
+        if (next.cloudflaredAvailable) setConnectorError("");
         setSelected((id) =>
           next.workspaces.some((w) => w.id === id)
             ? id
@@ -512,6 +515,8 @@ export default function App() {
     available && snapshot?.cloudflaredAvailable === false ? (
       <ConnectorInstaller
         version={snapshot.cloudflaredInstallVersion}
+        error={connectorError}
+        setError={setConnectorError}
         run={run}
         busy={maintenanceBusy}
         t={t}
@@ -519,7 +524,8 @@ export default function App() {
     ) : null;
   const missingConnector =
     workspace && usesCloudflare(workspace.access) && connectorSetup;
-  const incomplete = workspace && (missingConnector || needsRoute(workspace));
+  // Start brings up the local core before trying the connector.
+  const incomplete = workspace && needsRoute(workspace);
   return (
     <div className="desktop-shell">
       <aside className={`sidebar ${menuOpen ? "is-open" : ""}`}>
@@ -989,6 +995,13 @@ export default function App() {
               )}
               {page === "Dashboard" ? (
                 <>
+                  {missingConnector && !active && !needsCore && !incomplete && (
+                    <Alert mb="md" color="blue">
+                      {t(
+                        "You can start the local service now. For public access, install cloudflared in Connections.",
+                      )}
+                    </Alert>
+                  )}
                   <div className="endpoint-grid">
                     <EndpointCard
                       status={status}
@@ -1145,7 +1158,16 @@ export default function App() {
                 </>
               ) : page === "Connections" ? (
                 <ConnectionsPage
-                  key={workspace.id}
+                  // Only a changed saved route should reset drafts and any pending DNS confirmation.
+                  key={JSON.stringify([
+                    workspace.id,
+                    workspace.access,
+                    workspace.publicUrl,
+                    workspace.tunnelName,
+                    workspace.tunnelName ? null : workspace.name,
+                    workspace.credentialsFile,
+                    workspace.tokenConfigured,
+                  ])}
                   workspace={workspace}
                   status={status}
                   run={runWorkspace}
