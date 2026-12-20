@@ -109,9 +109,19 @@ function isWorkspaceStatus(value: unknown, id: string): value is Status {
     "state" in value
   );
 }
+
+function selectedWorkspace(snapshot: Snapshot | null, id: string) {
+  return (
+    snapshot?.workspaces.find((item) => item.id === id) ??
+    snapshot?.workspaces[0]
+  );
+}
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [selected, setSelected] = useState("");
+  const [selection, setSelected] = useState("");
+  const workspace = selectedWorkspace(snapshot, selection);
+  const selected = workspace?.id ?? "";
   const [page, setPage] = useState<Page>("Dashboard");
   const [loadError, setLoadError] = useState("");
   // One system-wide download may span multiple wizard steps or pages.
@@ -154,7 +164,6 @@ export default function App() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
   const available = backendAvailable();
   const t = translator(snapshot?.settings.language ?? "en");
-  const workspace = snapshot?.workspaces.find((w) => w.id === selected);
   const status = snapshot?.statuses.find((s) => s.workspaceId === selected);
   const activityTarget = JSON.stringify([selected, status?.pid]);
   const calls = activity?.target === activityTarget ? activity.calls : [];
@@ -195,11 +204,7 @@ export default function App() {
         if (!mounted.current || sequence !== request.current) return;
         setSnapshot(next);
         if (next.cloudflaredAvailable) setConnectorError("");
-        setSelected((id) =>
-          next.workspaces.some((w) => w.id === id)
-            ? id
-            : (next.workspaces[0]?.id ?? ""),
-        );
+        setSelected((id) => selectedWorkspace(next, id)?.id ?? "");
         setLoadError("");
       } catch (e) {
         if (mounted.current && sequence === request.current)
@@ -276,6 +281,20 @@ export default function App() {
         current?.kind === "error" ? `${current.message}\n${message}` : message,
     }));
   }
+  function applyStatus(id: string, result: unknown) {
+    if (!isWorkspaceStatus(result, id)) return;
+    setSnapshot((current) =>
+      current?.workspaces.some((item) => item.id === id)
+        ? {
+            ...current,
+            statuses: [
+              ...current.statuses.filter((item) => item.workspaceId !== id),
+              result,
+            ],
+          }
+        : current,
+    );
+  }
   const run = async <T,>(
     key: string,
     fn: () => Promise<T>,
@@ -299,27 +318,25 @@ export default function App() {
     try {
       const result = await fn();
       if (mounted.current) {
-        if (
-          workspaceId &&
-          lifecycleOperations.has(key) &&
-          isWorkspaceStatus(result, workspaceId)
-        ) {
-          const status = result;
-          setSnapshot((current) =>
-            current?.workspaces.some((item) => item.id === workspaceId)
-              ? {
-                  ...current,
-                  statuses: [
-                    ...current.statuses.filter(
-                      (item) => item.workspaceId !== workspaceId,
-                    ),
-                    status,
-                  ],
-                }
-              : current,
+        if (workspaceId && lifecycleOperations.has(key))
+          applyStatus(workspaceId, result);
+        if (key === "delete" && workspaceId) {
+          // The command already confirmed removal. Never wait on a status
+          // read to retire the workspace, its controls, or its addresses.
+          setSnapshot(
+            (current) =>
+              current && {
+                ...current,
+                workspaces: current.workspaces.filter(
+                  (w) => w.id !== workspaceId,
+                ),
+                statuses: current.statuses.filter(
+                  (s) => s.workspaceId !== workspaceId,
+                ),
+              },
           );
-        }
-        if (shouldRefresh) await refresh(true);
+          void refresh(true);
+        } else if (shouldRefresh) await refresh(true);
         if (
           mounted.current &&
           success &&
@@ -430,18 +447,23 @@ export default function App() {
   function workspaceSaved(next: Workspace, add = false) {
     if (!mounted.current) return;
     ++request.current;
-    setSnapshot((current) =>
-      current
-        ? {
-            ...current,
-            workspaces: current.workspaces.some((w) => w.id === next.id)
-              ? current.workspaces.map((w) => (w.id === next.id ? next : w))
-              : add
-                ? [...current.workspaces, next]
-                : current.workspaces,
-          }
-        : current,
-    );
+    setSnapshot((current) => {
+      if (!current) return current;
+      const previous = current.workspaces.find((w) => w.id === next.id);
+      if (!previous && !add) return current;
+      return {
+        ...current,
+        workspaces: previous
+          ? current.workspaces.map((w) => (w.id === next.id ? next : w))
+          : [...current.workspaces, next],
+        // Save returns a workspace, not a validated endpoint. If the manager
+        // assigned a different port, don't display or copy the old address.
+        statuses:
+          previous && previous.port !== next.port
+            ? current.statuses.filter((s) => s.workspaceId !== next.id)
+            : current.statuses,
+      };
+    });
   }
   function saved(next: Workspace) {
     if (!mounted.current) return;
@@ -1263,6 +1285,7 @@ export default function App() {
           }
           onClose={closeEditor}
           onSaved={saved}
+          onStarted={applyStatus}
           coreAvailable={!missingCore}
           onInstallCore={installRecommendedCore}
           installBusy={maintenanceBusy}

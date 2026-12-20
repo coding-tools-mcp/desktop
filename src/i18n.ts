@@ -395,6 +395,7 @@ const zh: Record<string, string> = {
   "Review workspace": "确认工作区",
   "Create and start": "创建并启动",
   "Workspace created": "工作区已创建",
+  "Refresh status to see the current address.": "刷新状态后即可查看当前地址。",
   "Start your workspace to connect an MCP client.":
     "启动工作区以连接 MCP 客户端。",
   Done: "完成",

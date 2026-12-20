@@ -39,7 +39,7 @@ import {
   DEFAULT_BASIC_USERNAME,
   errorText,
 } from "../types";
-import type { Access, Secrets, Workspace } from "../types";
+import type { Access, Secrets, Status, Workspace } from "../types";
 import type { Translate } from "../i18n";
 import { usePageActive } from "../hooks/usePageActive";
 import { SecretInput } from "./SecretInput";
@@ -79,6 +79,7 @@ export function WorkspaceModal({
   workspaceNames,
   onClose,
   onSaved,
+  onStarted,
   t,
   coreAvailable,
   onInstallCore,
@@ -91,6 +92,7 @@ export function WorkspaceModal({
   workspaceNames: string[];
   onClose: () => void;
   onSaved: (workspace: Workspace) => void;
+  onStarted?: (id: string, status: Status) => void;
   t: Translate;
   coreAvailable: boolean;
   onInstallCore: (onError: (message: string) => void) => void | Promise<void>;
@@ -333,7 +335,8 @@ export function WorkspaceModal({
       onSaved(saved);
       if (start) {
         try {
-          await api.start(saved.id);
+          const status = await api.start(saved.id);
+          if (pageActive.current) onStarted?.(saved.id, status);
         } catch (e) {
           if (!pageActive.current) return;
           fail(

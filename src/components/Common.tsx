@@ -266,7 +266,9 @@ export function EndpointCard({
               ? access === "local"
                 ? "This workspace has no public address. Use a tunnel or proxy to connect from another device."
                 : "There’s no public address yet. Check the access settings and connector status."
-              : "Start your workspace to connect an MCP client.",
+              : status
+                ? "Start your workspace to connect an MCP client."
+                : "Refresh status to see the current address.",
           )}
         </Text>
       )}
