@@ -20,7 +20,7 @@ import {
   ArrowUpRight,
   Check,
   CircleAlert,
-  Command,
+  Languages,
   Cpu,
   FolderOpen,
   Globe2,
@@ -32,7 +32,7 @@ import {
   Plus,
   RefreshCw,
   Settings2,
-  ShieldCheck,
+  Download,
   Square,
   Sun,
   Terminal,
@@ -42,7 +42,13 @@ import {
 } from "lucide-react";
 import { api, backendAvailable } from "./api";
 import type { Activity, Settings, Snapshot, Status, Workspace } from "./types";
-import { errorText, isActive, RECOMMENDED_CORE_VERSION } from "./types";
+import {
+  errorText,
+  isActive,
+  needsRoute,
+  usesCloudflare,
+  RECOMMENDED_CORE_VERSION,
+} from "./types";
 import { blockingOperation, isMaintenance } from "./operations";
 import type { Operation } from "./operations";
 import { translator } from "./i18n";
@@ -55,6 +61,7 @@ import {
   TOKEN_ENDPOINT_COPIED,
   tokenEndpoint,
 } from "./components/Common";
+import { ConnectorInstaller } from "./components/ConnectorInstaller";
 import { ConfirmModal, WorkspaceModal } from "./components/WorkspaceModal";
 import {
   ActivityPage,
@@ -102,11 +109,23 @@ function isWorkspaceStatus(value: unknown, id: string): value is Status {
     "state" in value
   );
 }
+
+function selectedWorkspace(snapshot: Snapshot | null, id: string) {
+  return (
+    snapshot?.workspaces.find((item) => item.id === id) ??
+    snapshot?.workspaces[0]
+  );
+}
+
 export default function App() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [selected, setSelected] = useState("");
+  const [selection, setSelected] = useState("");
+  const workspace = selectedWorkspace(snapshot, selection);
+  const selected = workspace?.id ?? "";
   const [page, setPage] = useState<Page>("Dashboard");
   const [loadError, setLoadError] = useState("");
+  // One system-wide download may span multiple wizard steps or pages.
+  const [connectorError, setConnectorError] = useState("");
   const [feedback, setFeedback] = useState<{
     kind: "success" | "error";
     message: string;
@@ -145,7 +164,6 @@ export default function App() {
   const { colorScheme, toggleColorScheme } = useMantineColorScheme();
   const available = backendAvailable();
   const t = translator(snapshot?.settings.language ?? "en");
-  const workspace = snapshot?.workspaces.find((w) => w.id === selected);
   const status = snapshot?.statuses.find((s) => s.workspaceId === selected);
   const activityTarget = JSON.stringify([selected, status?.pid]);
   const calls = activity?.target === activityTarget ? activity.calls : [];
@@ -168,6 +186,7 @@ export default function App() {
     maintenance &&
     {
       install: "Installing core…",
+      "install-connector": "Installing cloudflared…",
       rollback: "Restoring core…",
       "cloudflare-login": "Authorizing Cloudflare…",
       "tunnel-setup": "Setting up tunnel…",
@@ -184,11 +203,8 @@ export default function App() {
         const next = await api.snapshot();
         if (!mounted.current || sequence !== request.current) return;
         setSnapshot(next);
-        setSelected((id) =>
-          next.workspaces.some((w) => w.id === id)
-            ? id
-            : (next.workspaces[0]?.id ?? ""),
-        );
+        if (next.cloudflaredAvailable) setConnectorError("");
+        setSelected((id) => selectedWorkspace(next, id)?.id ?? "");
         setLoadError("");
       } catch (e) {
         if (mounted.current && sequence === request.current)
@@ -265,6 +281,20 @@ export default function App() {
         current?.kind === "error" ? `${current.message}\n${message}` : message,
     }));
   }
+  function applyStatus(id: string, result: unknown) {
+    if (!isWorkspaceStatus(result, id)) return;
+    setSnapshot((current) =>
+      current?.workspaces.some((item) => item.id === id)
+        ? {
+            ...current,
+            statuses: [
+              ...current.statuses.filter((item) => item.workspaceId !== id),
+              result,
+            ],
+          }
+        : current,
+    );
+  }
   const run = async <T,>(
     key: string,
     fn: () => Promise<T>,
@@ -288,27 +318,25 @@ export default function App() {
     try {
       const result = await fn();
       if (mounted.current) {
-        if (
-          workspaceId &&
-          lifecycleOperations.has(key) &&
-          isWorkspaceStatus(result, workspaceId)
-        ) {
-          const status = result;
-          setSnapshot((current) =>
-            current?.workspaces.some((item) => item.id === workspaceId)
-              ? {
-                  ...current,
-                  statuses: [
-                    ...current.statuses.filter(
-                      (item) => item.workspaceId !== workspaceId,
-                    ),
-                    status,
-                  ],
-                }
-              : current,
+        if (workspaceId && lifecycleOperations.has(key))
+          applyStatus(workspaceId, result);
+        if (key === "delete" && workspaceId) {
+          // The command already confirmed removal. Never wait on a status
+          // read to retire the workspace, its controls, or its addresses.
+          setSnapshot(
+            (current) =>
+              current && {
+                ...current,
+                workspaces: current.workspaces.filter(
+                  (w) => w.id !== workspaceId,
+                ),
+                statuses: current.statuses.filter(
+                  (s) => s.workspaceId !== workspaceId,
+                ),
+              },
           );
-        }
-        if (shouldRefresh) await refresh(true);
+          void refresh(true);
+        } else if (shouldRefresh) await refresh(true);
         if (
           mounted.current &&
           success &&
@@ -419,25 +447,34 @@ export default function App() {
   function workspaceSaved(next: Workspace, add = false) {
     if (!mounted.current) return;
     ++request.current;
-    setSnapshot((current) =>
-      current
-        ? {
-            ...current,
-            workspaces: current.workspaces.some((w) => w.id === next.id)
-              ? current.workspaces.map((w) => (w.id === next.id ? next : w))
-              : add
-                ? [...current.workspaces, next]
-                : current.workspaces,
-          }
-        : current,
-    );
+    setSnapshot((current) => {
+      if (!current) return current;
+      const previous = current.workspaces.find((w) => w.id === next.id);
+      if (!previous && !add) return current;
+      return {
+        ...current,
+        workspaces: previous
+          ? current.workspaces.map((w) => (w.id === next.id ? next : w))
+          : [...current.workspaces, next],
+        // Save returns a workspace, not a validated endpoint. If the manager
+        // assigned a different port, don't display or copy the old address.
+        statuses:
+          previous && previous.port !== next.port
+            ? current.statuses.filter((s) => s.workspaceId !== next.id)
+            : current.statuses,
+      };
+    });
   }
   function saved(next: Workspace) {
     if (!mounted.current) return;
     if (workspaceModal !== undefined) editorSaved.current = true;
     workspaceSaved(next, true);
     setSelected(next.id);
-    setPage("Dashboard");
+    setPage(
+      needsRoute(next) || (usesCloudflare(next.access) && connectorSetup)
+        ? "Connections"
+        : "Dashboard",
+    );
   }
   function settingsSaved(settings: Settings) {
     if (!mounted.current) return;
@@ -496,13 +533,32 @@ export default function App() {
       setConfirm(null);
     }
   }
+  const connectorSetup =
+    available && snapshot?.cloudflaredAvailable === false ? (
+      <ConnectorInstaller
+        version={snapshot.cloudflaredInstallVersion}
+        error={connectorError}
+        setError={setConnectorError}
+        run={run}
+        busy={maintenanceBusy}
+        t={t}
+      />
+    ) : null;
+  const missingConnector =
+    workspace && usesCloudflare(workspace.access) && connectorSetup;
+  // Start brings up the local core before trying the connector.
+  const incomplete = workspace && needsRoute(workspace);
   return (
     <div className="desktop-shell">
       <aside className={`sidebar ${menuOpen ? "is-open" : ""}`}>
         <div className="brand">
-          <div className="brand-mark">
-            <Command size={23} strokeWidth={2.3} />
-          </div>
+          <img
+            className="brand-mark"
+            alt=""
+            src={
+              new URL("../src-tauri/icons/128x128.png", import.meta.url).href
+            }
+          />
           <div>
             <strong>Coding Tools</strong>
             <span>MCP DESKTOP</span>
@@ -518,32 +574,36 @@ export default function App() {
           </ActionIcon>
         </div>
         <div className="workspace-switch">
-          <span className="nav-eyebrow">{t("WORKSPACE")}</span>
-          <Select
-            aria-label={t("Choose workspace")}
-            placeholder={t("No workspaces yet")}
-            value={selected || null}
-            onChange={(id) => id && setSelected(id)}
-            data={
-              snapshot?.workspaces.map((w) => ({
-                value: w.id,
-                label: snapshot.workspaces.some(
-                  (other) =>
-                    other.id !== w.id &&
-                    other.name.trim().toLowerCase() ===
-                      w.name.trim().toLowerCase(),
-                )
-                  ? `${w.name} · ${w.path} (${w.id.slice(0, 8)})`
-                  : w.name,
-              })) ?? []
-            }
-            disabled={
-              !snapshot?.workspaces.length ||
-              operations.some((item) => item.key === "quit")
-            }
-            leftSection={<FolderOpen size={15} />}
-            allowDeselect={false}
-          />
+          {!!snapshot?.workspaces.length && (
+            <>
+              <span className="nav-eyebrow">{t("WORKSPACE")}</span>
+              <Select
+                aria-label={t("Choose workspace")}
+                placeholder={t("No workspaces yet")}
+                value={selected || null}
+                onChange={(id) => id && setSelected(id)}
+                data={
+                  snapshot?.workspaces.map((w) => ({
+                    value: w.id,
+                    label: snapshot.workspaces.some(
+                      (other) =>
+                        other.id !== w.id &&
+                        other.name.trim().toLowerCase() ===
+                          w.name.trim().toLowerCase(),
+                    )
+                      ? `${w.name} · ${w.path} (${w.id.slice(0, 8)})`
+                      : w.name,
+                  })) ?? []
+                }
+                disabled={
+                  !snapshot?.workspaces.length ||
+                  operations.some((item) => item.key === "quit")
+                }
+                leftSection={<FolderOpen size={15} />}
+                allowDeselect={false}
+              />
+            </>
+          )}
           <button
             className="add-workspace"
             onClick={() => openEditor(null)}
@@ -553,15 +613,17 @@ export default function App() {
             {t("New workspace")}
           </button>
         </div>
-        <div className="nav-eyebrow navigation-caption">
-          {t("CONTROL ROOM")}
-        </div>
         <nav aria-label={t("Main navigation")}>
           {navigation.map((item) => (
             <button
               key={item.name}
               className={`nav-item ${page === item.name ? "active" : ""}`}
               aria-current={page === item.name ? "page" : undefined}
+              disabled={
+                !workspace &&
+                item.name !== "Dashboard" &&
+                item.name !== "Settings"
+              }
               onClick={() => navigate(item.name)}
             >
               <item.icon size={18} />
@@ -595,10 +657,6 @@ export default function App() {
             </div>
             <Terminal size={17} />
           </div>
-          <div className="sidebar-footer">
-            <ShieldCheck size={14} />
-            <span>{t("Your code. Your machine.")}</span>
-          </div>
         </div>
       </aside>
       {menuOpen && (
@@ -609,7 +667,7 @@ export default function App() {
         />
       )}
       <div className="main-shell">
-        <header className="topbar">
+        <section className="topbar" aria-label={t("Window controls")}>
           <Group gap="sm">
             <ActionIcon
               className="mobile-menu"
@@ -625,10 +683,27 @@ export default function App() {
             <span>{t(page)}</span>
           </Group>
           <Group gap="md">
-            <span className="local-first">
-              <span className="status-dot teal" />
-              {t("Local-first. Ready for your tools.")}
-            </span>
+            {snapshot && !workspace && page !== "Settings" && (
+              <Button
+                size="compact-sm"
+                variant="subtle"
+                color="gray"
+                leftSection={<Languages size={16} />}
+                disabled={!!settingsBusy}
+                onClick={async () => {
+                  const settings = await run("settings", () =>
+                    api.saveSettings({
+                      ...snapshot.settings,
+                      language:
+                        snapshot.settings.language === "en" ? "zh" : "en",
+                    }),
+                  );
+                  if (settings) settingsSaved(settings);
+                }}
+              >
+                {snapshot.settings.language === "en" ? "简体中文" : "English"}
+              </Button>
+            )}
             <Tooltip label={t(colorScheme === "dark" ? "Light" : "Dark")}>
               <ActionIcon
                 variant="default"
@@ -644,7 +719,7 @@ export default function App() {
               </ActionIcon>
             </Tooltip>
           </Group>
-        </header>
+        </section>
         <main className="content">
           {!available && (
             <Alert
@@ -700,7 +775,7 @@ export default function App() {
               {snapshot.migrationNotice}
             </Alert>
           )}
-          {needsCore && !active && page !== "Settings" && (
+          {needsCore && workspace && !active && page !== "Settings" && (
             <Alert
               mb="lg"
               color="orange"
@@ -709,17 +784,6 @@ export default function App() {
             >
               {t(
                 "First setup needs internet to download the Core and, if needed, Python.",
-              )}
-              {!workspace && (
-                <Button
-                  ml="sm"
-                  size="xs"
-                  onClick={installCore}
-                  loading={maintenanceBusy === "install"}
-                  disabled={!!maintenanceBusy && maintenanceBusy !== "install"}
-                >
-                  {t("Install core")}
-                </Button>
               )}
             </Alert>
           )}
@@ -737,6 +801,7 @@ export default function App() {
               coreAvailable={snapshot?.coreAvailable ?? null}
               rollbackAvailable={snapshot?.rollbackAvailable}
               cloudflaredAvailable={snapshot?.cloudflaredAvailable ?? null}
+              connectorSetup={connectorSetup}
               run={run}
               busy={settingsBusy}
               maintenanceBusy={maintenanceBusy}
@@ -754,75 +819,83 @@ export default function App() {
               t={t}
             />
           ) : !workspace ? (
-            <>
-              <div className="welcome-eyebrow">
-                <span className="status-dot teal" />
-                {t("Getting started")}
-              </div>
-              <div className="welcome-title">
-                <h1>{t("Connect your code to your AI tools.")}</h1>
-                <Text c="dimmed" size="lg" maw={580} lh={1.65}>
-                  {t(
-                    "Choose a folder, start a local service, and connect your favorite MCP client. Your files stay on your machine.",
+            <section className="setup-guide">
+              <Title order={1}>
+                {t("Connect a project to your MCP client")}
+              </Title>
+              <Text c="dimmed" mt="sm">
+                {t(
+                  "Desktop runs a server for each folder you choose. Start locally without a Cloudflare account.",
+                )}
+              </Text>
+              <Paper withBorder component="ol" className="setup-list">
+                <li>
+                  <div className="setup-icon">
+                    {snapshot?.coreAvailable ? (
+                      <Check size={20} />
+                    ) : (
+                      <Terminal size={19} />
+                    )}
+                  </div>
+                  <div>
+                    <Text fw={620}>{t("MCP server")}</Text>
+                    <Text c="dimmed" size="sm">
+                      {t(
+                        snapshot?.coreAvailable
+                          ? "Core is installed on this computer."
+                          : "Download Core with its own Python runtime, or choose an existing program in the next step.",
+                      )}
+                    </Text>
+                  </div>
+                  {needsCore && (
+                    <Button
+                      leftSection={<Download size={15} />}
+                      onClick={installCore}
+                      loading={maintenanceBusy === "install"}
+                      disabled={
+                        !!maintenanceBusy && maintenanceBusy !== "install"
+                      }
+                    >
+                      {t("Install core")}
+                    </Button>
                   )}
-                </Text>
-                <Button
-                  mt="xl"
-                  size="md"
-                  leftSection={<Plus size={18} />}
-                  rightSection={<ArrowRight size={17} />}
-                  disabled={busy || (available && !snapshot)}
-                  onClick={() => openEditor(null)}
-                >
-                  {t("Create your first workspace")}
-                </Button>
-              </div>
-              <div className="welcome-steps">
-                {[
-                  {
-                    icon: FolderOpen,
-                    title: "1. Choose your code",
-                    detail: "No account needed",
-                  },
-                  {
-                    icon: Play,
-                    title: "2. Start locally",
-                    detail: "Safe mode by default",
-                  },
-                  {
-                    icon: Globe2,
-                    title: "3. Connect a client",
-                    detail: "Standard MCP protocol",
-                  },
-                ].map((item, i) => (
-                  <Paper
-                    key={item.title}
-                    p="xl"
-                    withBorder
-                    className="welcome-step"
+                </li>
+                <li>
+                  <div className="setup-icon">
+                    <FolderOpen size={19} />
+                  </div>
+                  <div>
+                    <Text fw={620}>{t("Project folder")}</Text>
+                    <Text c="dimmed" size="sm">
+                      {t(
+                        "A workspace links one folder to one server. You can change its permissions later.",
+                      )}
+                    </Text>
+                  </div>
+                  <Button
+                    variant={needsCore ? "default" : "filled"}
+                    rightSection={<ArrowRight size={15} />}
+                    disabled={busy || (available && !snapshot)}
+                    onClick={() => openEditor(null)}
                   >
-                    <div className="step-number">0{i + 1}</div>
-                    <item.icon size={24} />
-                    <Text fw={650} mt="xl">
-                      {t(item.title)}
+                    {t("Create your first workspace")}
+                  </Button>
+                </li>
+                <li>
+                  <div className="setup-icon">
+                    <Globe2 size={19} />
+                  </div>
+                  <div>
+                    <Text fw={620}>{t("Connect a client")}</Text>
+                    <Text c="dimmed" size="sm">
+                      {t(
+                        "Once the server starts, copy its address or JSON configuration from Connections.",
+                      )}
                     </Text>
-                    <Text c="dimmed" size="sm" mt={7}>
-                      {t(item.detail)}
-                    </Text>
-                  </Paper>
-                ))}
-              </div>
-              <Paper withBorder className="welcome-footnote">
-                <ShieldCheck size={23} />
-                <div>
-                  <Text fw={600}>{t("Built for your workflow")}</Text>
-                  <Text size="sm" c="dimmed">
-                    {t("Connect locally first, then choose how you share.")}
-                  </Text>
-                </div>
-                <Terminal size={33} />
+                  </div>
+                </li>
               </Paper>
-            </>
+            </section>
           ) : (
             <>
               <div className="workspace-heading">
@@ -903,6 +976,15 @@ export default function App() {
                     >
                       {t("Install core")}
                     </Button>
+                  ) : incomplete ? (
+                    page !== "Connections" ? (
+                      <Button
+                        rightSection={<ArrowRight size={15} />}
+                        onClick={() => navigate("Connections")}
+                      >
+                        {t("Finish setup")}
+                      </Button>
+                    ) : null
                   ) : (
                     <Button
                       leftSection={<Play size={16} />}
@@ -935,6 +1017,31 @@ export default function App() {
               )}
               {page === "Dashboard" ? (
                 <>
+                  {missingConnector && !active && !needsCore && !incomplete && (
+                    <Alert mb="md" color="blue">
+                      {t(
+                        "You can start the local service now. For public access, install cloudflared in Connections.",
+                      )}
+                    </Alert>
+                  )}
+                  <div className="endpoint-grid">
+                    <EndpointCard
+                      status={status}
+                      access={workspace.access}
+                      isPublic={false}
+                      onConfigure={() => navigate("Connections")}
+                      t={t}
+                      onCopy={(endpoint) => void copyEndpoint(endpoint)}
+                    />
+                    <EndpointCard
+                      status={status}
+                      access={workspace.access}
+                      isPublic
+                      t={t}
+                      onCopy={(endpoint) => void copyEndpoint(endpoint)}
+                      onConfigure={() => navigate("Connections")}
+                    />
+                  </div>
                   <div className="metrics-grid">
                     {[
                       {
@@ -984,36 +1091,15 @@ export default function App() {
                             : "Mode: Trusted",
                       },
                     ].map((metric) => (
-                      <Paper
-                        withBorder
-                        className="metric-card"
-                        key={metric.label}
-                      >
+                      <div className="metric-card" key={metric.label}>
                         <div className="metric-label">
                           <metric.icon size={16} />
                           {t(metric.label)}
                         </div>
                         <div className="metric-value">{metric.value}</div>
                         <div className="metric-detail">{t(metric.detail)}</div>
-                      </Paper>
+                      </div>
                     ))}
-                  </div>
-                  <div className="endpoint-grid">
-                    <EndpointCard
-                      status={status}
-                      access={workspace.access}
-                      isPublic={false}
-                      t={t}
-                      onCopy={(endpoint) => void copyEndpoint(endpoint)}
-                    />
-                    <EndpointCard
-                      status={status}
-                      access={workspace.access}
-                      isPublic
-                      t={t}
-                      onCopy={(endpoint) => void copyEndpoint(endpoint)}
-                      onConfigure={() => navigate("Connections")}
-                    />
                   </div>
                   {status?.publicState === "error" && (
                     <Alert
@@ -1043,7 +1129,9 @@ export default function App() {
                     <div className="panel-title">
                       <Group gap="xs">
                         <ActivityIcon size={18} />
-                        <Text fw={650}>{t("Recent tool calls")}</Text>
+                        <Text component="h2" fw={650}>
+                          {t("Recent tool calls")}
+                        </Text>
                         {calls.length > 0 && (
                           <Badge color="gray" variant="light" size="sm">
                             {calls.length}
@@ -1059,17 +1147,18 @@ export default function App() {
                         {t("View all")}
                       </Button>
                     </div>
-                    {status?.activityState === "unavailable" && (
-                      <Alert
-                        color="yellow"
-                        m="md"
-                        title={t("Tool history unavailable")}
-                      >
-                        {t(
-                          "This Core can run tools, but does not record tool-call history. You can still connect and use it.",
-                        )}
-                      </Alert>
-                    )}
+                    {status?.activityState === "unavailable" &&
+                      calls.length > 0 && (
+                        <Alert
+                          color="yellow"
+                          m="md"
+                          title={t("Tool history unavailable")}
+                        >
+                          {t(
+                            "This Core can run tools, but does not record tool-call history. You can still connect and use it.",
+                          )}
+                        </Alert>
+                      )}
                     {activityError ? (
                       <Alert
                         color="red"
@@ -1088,31 +1177,25 @@ export default function App() {
                       />
                     )}
                   </Paper>
-                  <div className="dashboard-bottom">
-                    <ShieldCheck size={17} />
-                    <Text size="sm" c="dimmed">
-                      {t(
-                        "Use the local endpoint or copy the client configuration. Public access is optional.",
-                      )}
-                    </Text>
-                    <Button
-                      variant="subtle"
-                      size="xs"
-                      onClick={() => navigate("Connections")}
-                    >
-                      {t("Connect a client")}
-                      <ArrowRight size={13} />
-                    </Button>
-                  </div>
                 </>
               ) : page === "Connections" ? (
                 <ConnectionsPage
-                  key={workspace.id}
+                  // Only a changed saved route should reset drafts and any pending DNS confirmation.
+                  key={JSON.stringify([
+                    workspace.id,
+                    workspace.access,
+                    workspace.publicUrl,
+                    workspace.tunnelName,
+                    workspace.tunnelName ? null : workspace.name,
+                    workspace.credentialsFile,
+                    workspace.tokenConfigured,
+                  ])}
                   workspace={workspace}
                   status={status}
                   run={runWorkspace}
                   busy={workspaceBusy}
                   maintenanceBusy={maintenanceBusy}
+                  connectorSetup={missingConnector}
                   t={t}
                   onEdit={() => openEditor(workspace)}
                   onRemove={() =>
@@ -1154,10 +1237,8 @@ export default function App() {
             {available
               ? status?.checkedAt
                 ? `${t("Last checked")} ${formatTime(status.checkedAt, snapshot?.settings.language)}`
-                : "Tauri + Rust"
+                : ""
               : "BROWSER PREVIEW"}
-            <span className="footer-dot">·</span>
-            {t("Your code. Your machine.")}
           </span>
         </footer>
       </div>
@@ -1204,9 +1285,11 @@ export default function App() {
           }
           onClose={closeEditor}
           onSaved={saved}
+          onStarted={applyStatus}
           coreAvailable={!missingCore}
           onInstallCore={installRecommendedCore}
           installBusy={maintenanceBusy}
+          connectorSetup={connectorSetup}
           t={t}
         />
       )}{" "}

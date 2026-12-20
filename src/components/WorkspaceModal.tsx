@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import {
   Alert,
   Badge,
@@ -26,8 +32,14 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { api, backendAvailable } from "../api";
-import { blankWorkspace, DEFAULT_BASIC_USERNAME, errorText } from "../types";
-import type { Access, Secrets, Workspace } from "../types";
+import {
+  needsRoute,
+  usesCloudflare,
+  blankWorkspace,
+  DEFAULT_BASIC_USERNAME,
+  errorText,
+} from "../types";
+import type { Access, Secrets, Status, Workspace } from "../types";
 import type { Translate } from "../i18n";
 import { usePageActive } from "../hooks/usePageActive";
 import { SecretInput } from "./SecretInput";
@@ -44,6 +56,20 @@ function validate(workspace: Workspace, t: Translate) {
       !/^https:\/\/[^/]+/.test(workspace.publicUrl))
   )
     return t("OAuth requires a stable HTTPS URL.");
+  if (
+    (workspace.access === "named" || workspace.access === "frp") &&
+    workspace.publicUrl.trim()
+  ) {
+    try {
+      const url = new URL(workspace.publicUrl);
+      if (url.protocol !== "https:" || url.href !== url.origin + "/")
+        return t(
+          "Public address must be an HTTPS origin with no path, credentials, query or fragment",
+        );
+    } catch {
+      return t("Enter an HTTPS origin such as https://mcp.example.com");
+    }
+  }
   if (workspace.auth === "basic" && workspace.basicUsername.includes(":"))
     return t("Username cannot contain a colon.");
   return null;
@@ -53,10 +79,12 @@ export function WorkspaceModal({
   workspaceNames,
   onClose,
   onSaved,
+  onStarted,
   t,
   coreAvailable,
   onInstallCore,
   installBusy = "",
+  connectorSetup,
   opened = true,
   locked = false,
 }: {
@@ -64,10 +92,12 @@ export function WorkspaceModal({
   workspaceNames: string[];
   onClose: () => void;
   onSaved: (workspace: Workspace) => void;
+  onStarted?: (id: string, status: Status) => void;
   t: Translate;
   coreAvailable: boolean;
   onInstallCore: (onError: (message: string) => void) => void | Promise<void>;
   installBusy?: string;
+  connectorSetup?: ReactNode;
   opened?: boolean;
   locked?: boolean;
 }) {
@@ -90,6 +120,12 @@ export function WorkspaceModal({
       : draft.coreCommand;
   const [secrets, setSecrets] = useState<Secrets>({});
   const [step, setStep] = useState(0);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(step);
+  useEffect(() => {
+    if (step !== previousStep.current) stepHeading.current?.focus();
+    previousStep.current = step;
+  }, [step]);
   const [error, setError] = useState("");
   const [errorField, setErrorField] = useState<WorkspaceField>();
   const nameInput = useRef<HTMLInputElement>(null);
@@ -101,6 +137,21 @@ export function WorkspaceModal({
   const lock = useRef(false);
   const edit = !!workspace;
   const needsCore = !coreAvailable && override.length === 0;
+  const missingConnector = usesCloudflare(draft.access) && !!connectorSetup;
+  const missingRoute = needsRoute(draft, secrets.cloudflareToken);
+  const cannotStart = needsCore || missingConnector || missingRoute;
+  const nameEdited = useRef(edit);
+  function choosePath(path: string) {
+    const name =
+      path
+        .trim()
+        .split(/[\\\\/]/)
+        .filter(Boolean)
+        .at(-1) ?? "";
+    update(nameEdited.current ? { path } : { path, name });
+    clearFieldError("path");
+    if (!nameEdited.current && name) clearFieldError("name");
+  }
   const update = (patch: Partial<Workspace>) =>
     setDraft((d) => ({ ...d, ...patch }));
   function clearError() {
@@ -178,12 +229,7 @@ export function WorkspaceModal({
     clearError();
     try {
       const path = await api.pickDirectory();
-      if (pageActive.current && path)
-        setDraft((d) => ({
-          ...d,
-          path,
-          name: d.name || path.split(/[\\/]/).filter(Boolean).at(-1) || "",
-        }));
+      if (pageActive.current && path) choosePath(path);
     } catch (e) {
       if (pageActive.current) fail(t(errorText(e)));
     } finally {
@@ -208,7 +254,7 @@ export function WorkspaceModal({
   }
   async function save(start: boolean) {
     if (!pageActive.current || lock.current || locked) return;
-    if (start && needsCore) return;
+    if (start && cannotStart) return;
     if (nameAlreadyUsed()) {
       fail(
         t("A workspace already has this name; choose a different name"),
@@ -264,17 +310,33 @@ export function WorkspaceModal({
           ...draft,
           name: draft.name.trim(),
           path: draft.path.trim(),
+          publicUrl: draft.publicUrl.trim(),
           port,
           coreCommand: override,
         },
-        secrets,
+        {
+          ...(draft.access === "named" && secrets.cloudflareToken
+            ? { cloudflareToken: secrets.cloudflareToken }
+            : {}),
+          ...(draft.auth === "basic" && secrets.basicPassword
+            ? { basicPassword: secrets.basicPassword }
+            : {}),
+          ...(draft.auth === "oauth" && secrets.oauthPassword
+            ? { oauthPassword: secrets.oauthPassword }
+            : {}),
+          ...((draft.auth === "bearer" || draft.auth === "url-token") &&
+          secrets.bearerToken
+            ? { bearerToken: secrets.bearerToken }
+            : {}),
+        },
       );
       if (!pageActive.current) return;
       setDraft(saved);
       onSaved(saved);
       if (start) {
         try {
-          await api.start(saved.id);
+          const status = await api.start(saved.id);
+          if (pageActive.current) onStarted?.(saved.id, status);
         } catch (e) {
           if (!pageActive.current) return;
           fail(
@@ -305,7 +367,7 @@ export function WorkspaceModal({
       lock.current = false;
     }
   }
-  async function next() {
+  async function next(reviewLocal = false) {
     if (step === 0) {
       if (!draft.name.trim() || !draft.path.trim()) {
         fail(
@@ -344,7 +406,7 @@ export function WorkspaceModal({
       return;
     }
     clearError();
-    setStep((s) => s + 1);
+    setStep(reviewLocal ? 2 : step + 1);
   }
   function access(value: string) {
     const mode = value as Access;
@@ -370,6 +432,7 @@ export function WorkspaceModal({
         error={fieldError("name")}
         onKeyDown={goNextWithEnter}
         onChange={(e) => {
+          nameEdited.current = edit || !!e.currentTarget.value.trim();
           update({ name: e.currentTarget.value });
           clearFieldError("name");
         }}
@@ -386,10 +449,7 @@ export function WorkspaceModal({
         value={draft.path}
         error={fieldError("path")}
         onKeyDown={goNextWithEnter}
-        onChange={(e) => {
-          update({ path: e.currentTarget.value });
-          clearFieldError("path");
-        }}
+        onChange={(e) => choosePath(e.currentTarget.value)}
         disabled={busy || locked}
         required
         rightSectionWidth={92}
@@ -406,7 +466,7 @@ export function WorkspaceModal({
         }
       />
       <Text size="xs" c="dimmed">
-        {t("Choose the code folder your MCP tools can access.")}
+        {t("Pick the project folder, not your entire home directory.")}
       </Text>
     </Stack>
   );
@@ -427,7 +487,9 @@ export function WorkspaceModal({
       />
       {draft.access === "local" ? (
         <Alert icon={<ShieldCheck size={18} />} color="teal">
-          {t("You can add secure public access later in Connections.")}
+          {t(
+            "Only apps on this device can connect. You can change access later.",
+          )}
         </Alert>
       ) : (
         <>
@@ -440,9 +502,12 @@ export function WorkspaceModal({
                 ? "This URL changes after a restart. Use a named tunnel for a stable address and browser authentication."
                 : draft.access === "frp"
                   ? "Configure and run your external proxy separately. Desktop verifies the public endpoint."
-                  : "Use an existing tunnel token, or save this workspace and authorize Cloudflare below.",
+                  : draft.auth === "oauth"
+                    ? "Enter your permanent HTTPS address before saving. You can set up the tunnel later in Connections."
+                    : "Have a tunnel? Enter its HTTPS address and token. Otherwise, save first and finish in Connections.",
             )}
           </Alert>
+          {missingConnector && connectorSetup}
           <Select
             label={t("Authentication")}
             value={draft.auth}
@@ -553,7 +618,11 @@ export function WorkspaceModal({
           <SecretInput
             t={t}
             label={t("Cloudflare tunnel token")}
-            description={t("Leave empty to keep the saved secret")}
+            description={t(
+              draft.tokenConfigured
+                ? "Leave empty to keep the saved secret"
+                : "Optional if you’ll create a tunnel in Connections.",
+            )}
             value={secrets.cloudflareToken ?? ""}
             onChange={(e) =>
               setSecrets({ ...secrets, cloudflareToken: e.currentTarget.value })
@@ -604,9 +673,15 @@ export function WorkspaceModal({
             { value: "trusted", label: t("Trusted") },
           ]}
         />
-        <Text size="xs" c="dimmed" mt="xs">
+        <Text
+          size="sm"
+          c={draft.permissionMode === "safe" ? "dimmed" : "orange"}
+          mt="xs"
+        >
           {t(
-            "Safe mode allows file edits with stricter execution checks. Only enable trusted mode for code you trust.",
+            draft.permissionMode === "safe"
+              ? "Safe allows file edits but restricts network commands and inline scripts. It is not read-only."
+              : "Trusted allows network requests and inline scripts. Only use it with projects and clients you trust.",
           )}
         </Text>
       </div>
@@ -634,6 +709,7 @@ export function WorkspaceModal({
       onClose={onClose}
       title={t(edit ? "Edit workspace" : "New workspace")}
       size="lg"
+      classNames={{ content: "workspace-dialog" }}
       centered
       closeButtonProps={{ "aria-label": t("Close") }}
       closeOnClickOutside={!busy}
@@ -748,22 +824,44 @@ export function WorkspaceModal({
         ) : step === 0 ? (
           <>
             <div>
-              <Title order={3}>
-                {t("Create a safe place for your tools.")}
+              <Title order={3} ref={stepHeading} tabIndex={-1}>
+                {t("Which folder should your client use?")}
               </Title>
             </div>
             {folder}
+            {draft.access === "local" && draft.permissionMode === "safe" && (
+              <div className="setup-defaults">
+                <div>
+                  <Text fw={600} size="sm">
+                    {t("Local only")} · {t("Safe")}
+                  </Text>
+                  <Text c="dimmed" size="sm">
+                    {t("File edits allowed. No public address.")}
+                  </Text>
+                </div>
+                <Button
+                  size="xs"
+                  variant="light"
+                  disabled={busy || locked}
+                  onClick={() => void next(true)}
+                >
+                  {t("Review local setup")}
+                </Button>
+              </div>
+            )}
           </>
         ) : step === 1 ? (
           <>
-            <Title order={3}>
-              {t("Start local. Share when you are ready.")}
+            <Title order={3} ref={stepHeading} tabIndex={-1}>
+              {t("Who can connect?")}
             </Title>
             {options}
           </>
         ) : step === 2 ? (
           <>
-            <Title order={3}>{t("Your workspace is ready to create.")}</Title>
+            <Title order={3} ref={stepHeading} tabIndex={-1}>
+              {t("Check your settings")}
+            </Title>
             <div className="review-box">
               <Text fw={650} size="lg">
                 {draft.name}
@@ -786,18 +884,49 @@ export function WorkspaceModal({
                 <Badge variant="light" color="gray">
                   {t(draft.permissionMode === "safe" ? "Safe" : "Trusted")}
                 </Badge>
+                {draft.auth !== "noauth" && (
+                  <Badge variant="light" color="blue">
+                    {t(
+                      draft.auth === "basic"
+                        ? "Username and password"
+                        : draft.auth === "oauth"
+                          ? "Browser sign-in (OAuth)"
+                          : draft.auth === "url-token"
+                            ? "Token in URL"
+                            : "Bearer token",
+                    )}
+                  </Badge>
+                )}
               </Group>
             </div>
-            <Text size="xs" c="dimmed">
+            {draft.permissionMode === "trusted" && (
+              <Alert color="orange">
+                {t(
+                  "Trusted allows network requests and inline scripts. Only use it with projects and clients you trust.",
+                )}
+              </Alert>
+            )}
+            {missingConnector && connectorSetup}
+            {missingRoute && (
+              <Alert color="blue">
+                {t(
+                  draft.access === "frp"
+                    ? "Go back to enter your proxy’s HTTPS address. You can also save now and edit it later."
+                    : "Save this workspace first, then set up your domain and tunnel in Connections. Nothing will start yet.",
+                )}
+              </Alert>
+            )}
+            <Text size="sm" c="dimmed">
               {t(
-                "Secrets stay in your local desktop configuration. Never paste them into issue reports.",
+                draft.access === "local"
+                  ? "When running, this server accepts connections from apps on this computer without sign-in."
+                  : "Secrets stay in your local desktop configuration. Never paste them into issue reports.",
               )}
             </Text>
           </>
         ) : (
           <Text>{t("Workspace created")}</Text>
         )}
-        <Divider />
         {error && !errorField && (
           <Alert
             ref={errorSummary}
@@ -809,7 +938,7 @@ export function WorkspaceModal({
             {error}
           </Alert>
         )}
-        <Group justify="space-between">
+        <Group justify="space-between" className="workspace-actions">
           <Button
             variant="subtle"
             color="gray"
@@ -851,7 +980,7 @@ export function WorkspaceModal({
             ) : step === 2 ? (
               <>
                 <Button
-                  variant="default"
+                  variant={cannotStart ? "filled" : "default"}
                   disabled={busy || locked || !backendAvailable()}
                   onClick={() => save(false)}
                 >
@@ -859,7 +988,7 @@ export function WorkspaceModal({
                 </Button>
                 <Button
                   loading={busy}
-                  disabled={locked || needsCore || !backendAvailable()}
+                  disabled={locked || cannotStart || !backendAvailable()}
                   onClick={() => save(true)}
                 >
                   {t("Create and start")}

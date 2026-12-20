@@ -5,11 +5,11 @@ A local-first **Rust + Tauri 2** application with a **React, TypeScript and Mant
 ## First run
 
 1. Install a native desktop bundle, or build one below.
-2. Choose **Install recommended Core** in Settings, or **Use existing Core** in the new workspace wizard. Native bundles include the installer helper, so you do not need to install Python or uv yourself. Managed setup needs an internet connection to download a private Python 3.11 and the selected Core version. **Use existing Core** skips that download.
-3. Add a workspace folder. **Local only** is the default; no tunnel or account is needed.
-4. Start it and copy its MCP connection configuration. Local and public health are shown independently.
+2. If Desktop finds an installed Core, go straight to **Create your first workspace**. Otherwise install the recommended Core or choose **Use existing Core** in the wizard. Native bundles include the installer helper. Managed setup downloads a private Python 3.11 and the selected Core version.
+3. Choose a project folder. Its name fills in automatically; edit it if needed. **Review local setup** keeps the default Safe permissions on this computer only. For a different permission mode or public access, use **Continue** instead.
+4. Check the settings, select **Create and start**, then **Connect a client** to copy the address or JSON configuration. **Create workspace** saves without starting. Local and public health are shown independently.
 
-The default `safe` core permission mode restricts command execution gates; it is **not a read-only workspace**. Switching to `trusted` is explicit.
+**Safe** allows file edits but restricts commands such as network requests and inline scripts. It is not read-only. **Trusted** allows network access and inline scripts; use it only with projects and clients you trust. Neither option turns off the Core’s permission checks. Local-only workspaces do not need Cloudflare or an account; other apps on this computer can use the local endpoint without signing in.
 
 ### Tool-call history compatibility
 
@@ -43,7 +43,9 @@ Bearer and OAuth are checked by the core. The core has no URL-token or Basic mod
 
 Packaged builds prefer their bundled Core installer. For developer builds and the other native helpers, discovery first honors PATH, then checks `~/.local/bin` and standard Homebrew directories (`/opt/homebrew/bin` before `/usr/local/bin` in Apple Silicon builds; the reverse in Intel builds). Linux also checks `/usr/local/bin` and `/home/linuxbrew/.linuxbrew/bin`. Only uv, cloudflared and the default core receive these fallbacks. The app never sources shell profiles or workspace configuration to locate them. Explicit relative core executable paths and relative arguments are resolved from the workspace folder.
 
-Install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) separately. A failed tunnel leaves local MCP running. “Connected” means cloudflared connected; run diagnostics to verify public discovery. An authenticated MCP client must still complete its own authorization.
+If Desktop cannot find cloudflared, choose **Install cloudflared** when setting up Cloudflare, or in Settings. On macOS (Apple silicon and Intel), Windows x64 and Linux x64, a confirmation dialog precedes a verified download from the official Cloudflare release. It is installed only for Desktop under your user profile. It does not change PATH, log in or start a tunnel. On other platforms or for a different version, follow [Cloudflare’s manual instructions](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/). Local mode and external proxies do not need cloudflared.
+
+A failed tunnel leaves local MCP running. “Connected” means cloudflared connected; run diagnostics to verify public discovery. An authenticated MCP client must still complete its own authorization.
 
 A Cloudflare account certificate from browser login can manage that account's tunnels. Tunnel credentials are limited to one tunnel. These remain on the user's computer. Tokens are passed through the process environment rather than command-line arguments.
 

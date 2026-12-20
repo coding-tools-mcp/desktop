@@ -45,3 +45,13 @@ Advisory results can change as the public databases evolve. Native builds and te
   tests of composition events do not verify a native IME end to end.
 
 Desktop does not install fonts or change input sources automatically.
+
+## Optional cloudflared connector
+
+Desktop does not bundle cloudflared. On request only, the desktop manager downloads a fixed official [release](https://github.com/cloudflare/cloudflared/releases/tag/2026.12.2) over HTTPS, verifies the complete asset with SHA-256, then atomically installs the executable under the app's per-user connectors directory. For macOS the system tar extracts only the cloudflared member from the verified archive. If an administrator has configured SSL_CERT_FILE, only the connector download client adds the existing PEM bundle to its roots; TLS verification and the release digest remain mandatory. The Rust sha2 dependency was already in Cargo.lock. This install path is separate from the historical dependency audit above.
+
+When updating the pin in crates/desktop-manager/src/connector.rs, check every filename and digest against the [release metadata](https://api.github.com/repos/cloudflare/cloudflared/releases/tags/2026.12.2). Stage the four original assets in one empty directory, then on macOS or Linux run:
+
+    DESKTOP_CLOUDFLARED_ASSETS=/path/to/assets cargo test --locked -p desktop-manager --lib official_archives_install_without_running_a_tunnel -- --ignored
+
+This verifies the digests and extraction without launching a connector. Test launching separately on each supported operating system before release.

@@ -367,7 +367,8 @@ impl Manager {
             rollback_available: previous_core.is_some_and(|path| {
                 Path::new(&path).is_absolute() && core::is_executable_file(Path::new(&path))
             }),
-            cloudflared_available: core::find_program("cloudflared").is_some(),
+            cloudflared_available: crate::connector::find(&self.storage.home).is_some(),
+            cloudflared_install_version: crate::connector::install_version(),
         }
     }
     pub fn save_workspace(&self, mut w: Workspace, input: Option<Secrets>) -> Result<Workspace> {
@@ -814,7 +815,13 @@ impl Manager {
         });
         let result = (|| -> Result<String> {
             let dir = self.storage.state_dir(&w.id)?;
-            let process = tunnel::spawn_supervised(w, secrets, &dir, self.supervisor.as_deref())?;
+            let process = tunnel::spawn_supervised(
+                w,
+                secrets,
+                &dir,
+                self.supervisor.as_deref(),
+                crate::connector::find(&self.storage.home),
+            )?;
             session.tunnel = Some(process);
             tunnel::wait_connected(session.tunnel.as_mut().unwrap(), w, secrets, &dir)
         })();
@@ -1355,6 +1362,14 @@ impl Manager {
         self.storage.save(&n)?;
         *c = n;
         Ok("Previous core restored. Restart workspaces when ready to use it.".into())
+    }
+    pub fn install_cloudflared(&self) -> Result<()> {
+        let _guard = self
+            .install_lock
+            .try_lock()
+            .map_err(|_| anyhow!("Another installation or Cloudflare setup is in progress"))?;
+        self.ensure_active()?;
+        crate::connector::install(&self.storage.home)
     }
     pub fn cloudflare_login(&self) -> Result<String> {
         let _guard = self

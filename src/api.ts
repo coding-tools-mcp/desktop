@@ -52,6 +52,7 @@ export const api = {
   pickCoreExecutable: () => call<string | null>("pick_core_executable"),
   pickDirectory: () => call<string | null>("pick_directory"),
   openWorkspace: (id: string) => call<void>("open_workspace", { id }),
+  installCloudflared: () => call<boolean>("install_cloudflared"),
   installCore: (version: string) => call<string>("install_core", { version }),
   openInstallLogs: () => call<void>("open_install_logs"),
   openSetupHelp: (topic: "core" | "cloudflare") =>

@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useFocusReturn } from "@mantine/hooks";
 import {
   Alert,
@@ -48,6 +54,7 @@ import {
   activityOutcome,
   errorText,
   isActive,
+  needsRoute,
   RECOMMENDED_CORE_VERSION,
 } from "../types";
 import { useSavedDraft } from "../hooks/useSavedDraft";
@@ -88,6 +95,7 @@ export function ConnectionsPage({
   run,
   busy,
   maintenanceBusy = "",
+  connectorSetup,
   t,
   onEdit,
   onRemove,
@@ -99,6 +107,7 @@ export function ConnectionsPage({
   run: RunAction;
   busy: string;
   maintenanceBusy?: string;
+  connectorSetup?: ReactNode;
   t: Translate;
   onEdit: () => void;
   onRemove: () => void;
@@ -139,8 +148,14 @@ export function ConnectionsPage({
     if (shownCredentials && !credentials) setCredentials(null);
   }, [shownConfig, config, shownCredentials, credentials]);
   const [tunnelName, setTunnelName] = useState(
-    workspace.tunnelName ||
-      workspace.name.replace(/[^a-zA-Z0-9-]/g, "-").toLowerCase(),
+    () =>
+      workspace.tunnelName ||
+      workspace.name
+        .toLowerCase()
+        .replace(/[^a-z0-9-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 63) ||
+      `desktop-${workspace.id.slice(0, 8)}`,
   );
   const [hostname, setHostname] = useState(() => {
     try {
@@ -204,7 +219,7 @@ export function ConnectionsPage({
   }
   function requestTunnel() {
     if (
-      !/^[a-zA-Z0-9][a-zA-Z0-9-]*$/.test(tunnelName) ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/.test(tunnelName) ||
       !/^([a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}$/.test(hostname)
     ) {
       setValidation(t("Enter a tunnel name and a valid hostname."));
@@ -223,7 +238,7 @@ export function ConnectionsPage({
           tunnelName,
           hostname,
         );
-        onSaved(saved);
+        if (pageActive.current) onSaved(saved);
         return saved;
       },
       t("Operation completed"),
@@ -233,11 +248,93 @@ export function ConnectionsPage({
       setConfirm(false);
     }
   }
+  const tunnelSetup = workspace.access === "named" && (
+    <Paper withBorder p="xl" id="tunnel-setup">
+      <Group gap="md" mb="md">
+        <div className="panel-icon cloud">
+          <Cloud size={23} />
+        </div>
+        <div>
+          <Title order={3} size="h4">
+            {t("Stable Cloudflare tunnel")}
+          </Title>
+          <Text c="dimmed" size="sm">
+            {t(
+              "Use your own domain. If you already have a tunnel token, add it in Edit workspace instead.",
+            )}
+          </Text>
+        </div>
+        <Badge ml="auto" color="teal" variant="light">
+          HTTPS
+        </Badge>
+      </Group>
+      <Text size="sm" c="dimmed" mb="md">
+        {t(
+          "Cloudflare will open your browser. Sign in and select a domain you own.",
+        )}
+      </Text>
+      <Stack>
+        <Button
+          w="fit-content"
+          variant="default"
+          leftSection={<Globe2 size={16} />}
+          disabled={active || !!setupBusy || !!connectorSetup}
+          loading={setupBusy === "cloudflare-login"}
+          onClick={async () => {
+            const output = await run("cloudflare-login", api.cloudflareLogin);
+            if (pageActive.current && output) setLoginOutput(output);
+          }}
+        >
+          {t("Authorize Cloudflare")}
+        </Button>
+        {loginOutput && (
+          <Alert color="blue" className="break-word">
+            {loginOutput}
+          </Alert>
+        )}
+        <div className="form-two-col">
+          <TextInput
+            label={t("Tunnel name")}
+            value={tunnelName}
+            onChange={(e) => setTunnelName(e.currentTarget.value)}
+            disabled={active || !!setupBusy}
+          />
+          <TextInput
+            label={t("Hostname")}
+            placeholder="mcp.example.com"
+            value={hostname}
+            onChange={(e) => setHostname(e.currentTarget.value)}
+            disabled={active || !!setupBusy}
+          />
+        </div>
+        {validation && (
+          <Text c="red" size="sm" role="alert">
+            {validation}
+          </Text>
+        )}
+        <Button
+          w="fit-content"
+          leftSection={<Cloud size={16} />}
+          disabled={active || !!setupBusy || !!connectorSetup}
+          onClick={requestTunnel}
+        >
+          {t("Create tunnel and DNS")}
+        </Button>
+        <Text c="dimmed" size="xs">
+          {t(
+            "This creates a Cloudflare tunnel and a DNS record in your account.",
+          )}
+        </Text>
+      </Stack>
+    </Paper>
+  );
   return (
     <Stack gap="lg">
       <SectionHead
         title={t("Access and authentication")}
-        detail={t("Local and public connections are monitored independently.")}
+        detail={t(
+          "Copy the address into your MCP client, or use Copy config for JSON.",
+        )}
       >
         <Button
           variant="default"
@@ -253,6 +350,15 @@ export function ConnectionsPage({
           {t("Stop this workspace before changing its configuration.")}
         </Text>
       )}
+      {connectorSetup}
+      {!active && workspace.access === "frp" && !workspace.publicUrl && (
+        <Alert color="blue">
+          {t(
+            "Choose Edit workspace and enter the HTTPS address of your proxy to finish setup.",
+          )}
+        </Alert>
+      )}
+      {needsRoute(workspace) && tunnelSetup}
       <div className="endpoint-grid">
         <div className="connection-endpoint">
           <EndpointCard
@@ -298,65 +404,79 @@ export function ConnectionsPage({
             busy={!!busy}
           />
           <Group mt="sm" className="connection-config-actions">
-            <Button
-              size="xs"
-              variant="default"
-              leftSection={<Clipboard size={14} />}
-              disabled={!!busy || !status?.publicEndpoint}
-              onClick={() => void showConfig(true, true)}
-            >
-              {t("Copy config")}
-            </Button>
-            <Button
-              size="xs"
-              variant="subtle"
-              disabled={!!busy || !status?.publicEndpoint}
-              onClick={() => void showConfig(true)}
-            >
-              {t("View configuration")}
-            </Button>
-            {workspace.access !== "local" && (
-              <Button
-                size="xs"
-                color="orange"
-                variant="light"
-                disabled={!!busy || status?.state !== "running"}
-                loading={
-                  busy === (canCheckPublic ? "diagnose" : "retry-tunnel")
-                }
-                onClick={() => {
-                  if (canCheckPublic) {
-                    void run(
-                      "diagnose",
-                      () => api.checkPublicRoute(workspace.id),
-                      t("Public discovery is reachable"),
-                    );
-                  } else {
-                    void run("retry-tunnel", () =>
-                      api.retryTunnel(workspace.id),
-                    );
-                  }
-                }}
-              >
-                {t(canCheckPublic ? "Check public address" : "Retry tunnel")}
-              </Button>
-            )}
-            {canCheckPublic &&
-              workspace.access !== "frp" &&
-              status?.publicState === "error" && (
+            {workspace.access === "local" ? (
+              <Text size="xs" c="dimmed">
+                {t("Public access requires authentication.")}
+              </Text>
+            ) : (
+              <>
+                <Button
+                  size="xs"
+                  variant="default"
+                  leftSection={<Clipboard size={14} />}
+                  disabled={!!busy || !status?.publicEndpoint}
+                  onClick={() => void showConfig(true, true)}
+                >
+                  {t("Copy config")}
+                </Button>
                 <Button
                   size="xs"
                   variant="subtle"
-                  disabled={!!busy}
-                  onClick={() =>
-                    void run("retry-tunnel", () =>
-                      api.retryTunnel(workspace.id),
-                    )
-                  }
+                  disabled={!!busy || !status?.publicEndpoint}
+                  onClick={() => void showConfig(true)}
                 >
-                  {t("Retry tunnel")}
+                  {t("View configuration")}
                 </Button>
-              )}
+                <Button
+                  size="xs"
+                  color="orange"
+                  variant="light"
+                  disabled={
+                    !!busy ||
+                    (!canCheckPublic && !!connectorSetup) ||
+                    status?.state !== "running"
+                  }
+                  loading={
+                    busy === (canCheckPublic ? "diagnose" : "retry-tunnel")
+                  }
+                  onClick={() => {
+                    if (canCheckPublic) {
+                      void run(
+                        "diagnose",
+                        () => api.checkPublicRoute(workspace.id),
+                        t("Public discovery is reachable"),
+                      );
+                    } else {
+                      void run("retry-tunnel", () =>
+                        api.retryTunnel(workspace.id),
+                      );
+                    }
+                  }}
+                >
+                  {t(canCheckPublic ? "Check public address" : "Retry tunnel")}
+                </Button>
+                {canCheckPublic &&
+                  workspace.access !== "frp" &&
+                  status?.publicState === "error" && (
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      disabled={
+                        !!busy ||
+                        !!connectorSetup ||
+                        status?.state !== "running"
+                      }
+                      onClick={() =>
+                        void run("retry-tunnel", () =>
+                          api.retryTunnel(workspace.id),
+                        )
+                      }
+                    >
+                      {t("Retry tunnel")}
+                    </Button>
+                  )}
+              </>
+            )}
           </Group>
           {status?.publicCheckedAt && (
             <Text c="dimmed" size="xs" mt="xs">
@@ -405,19 +525,23 @@ export function ConnectionsPage({
               </Text>
             </div>
           </Group>
-          <Button
-            variant="light"
-            size="sm"
-            leftSection={<Eye size={15} />}
-            disabled={!!busy || workspace.auth === "noauth"}
-            onClick={() => void showCredentials()}
-          >
-            {t("Show credentials")}
-          </Button>
+          {workspace.auth !== "noauth" && (
+            <Button
+              variant="light"
+              size="sm"
+              leftSection={<Eye size={15} />}
+              disabled={!!busy}
+              onClick={() => void showCredentials()}
+            >
+              {t("Show credentials")}
+            </Button>
+          )}
         </Group>
         <Text size="xs" c="dimmed" mt="md">
           {t(
-            "Secrets stay in your local desktop configuration. Never paste them into issue reports.",
+            workspace.auth === "noauth"
+              ? "When running, this server accepts connections from apps on this computer without sign-in."
+              : "Secrets stay in your local desktop configuration. Never paste them into issue reports.",
           )}
         </Text>
         {workspace.auth === "oauth" && (
@@ -433,6 +557,7 @@ export function ConnectionsPage({
           </Text>
         )}
       </Paper>
+      {!needsRoute(workspace) && tunnelSetup}
       {workspace.auth === "oauth" && (
         <Alert color="blue" icon={<Globe2 size={17} />}>
           {t(
@@ -440,97 +565,6 @@ export function ConnectionsPage({
           )}
         </Alert>
       )}
-      <Paper withBorder p="xl">
-        <Group gap="md" mb="md">
-          <div className="panel-icon cloud">
-            <Cloud size={23} />
-          </div>
-          <div>
-            <Title order={3} size="h4">
-              {t("Stable Cloudflare tunnel")}
-            </Title>
-            <Text c="dimmed" size="sm">
-              {t(
-                "Use your domain with a reusable tunnel and browser-based OAuth.",
-              )}
-            </Text>
-          </div>
-          <Badge ml="auto" color="teal" variant="light">
-            HTTPS
-          </Badge>
-        </Group>
-        <Text size="sm" c="dimmed" mb="md">
-          {t(
-            "Cloudflare will open your browser. Sign in and select a domain you own.",
-          )}
-        </Text>
-        {workspace.access !== "named" ? (
-          <Button
-            variant="light"
-            onClick={onEdit}
-            disabled={active || !!setupBusy}
-          >
-            {t("Configure access")}
-          </Button>
-        ) : (
-          <Stack>
-            <Button
-              w="fit-content"
-              variant="default"
-              leftSection={<Globe2 size={16} />}
-              disabled={active || !!setupBusy}
-              loading={setupBusy === "cloudflare-login"}
-              onClick={async () => {
-                const output = await run(
-                  "cloudflare-login",
-                  api.cloudflareLogin,
-                );
-                if (pageActive.current && output) setLoginOutput(output);
-              }}
-            >
-              {t("Authorize Cloudflare")}
-            </Button>
-            {loginOutput && (
-              <Alert color="blue" className="break-word">
-                {loginOutput}
-              </Alert>
-            )}
-            <div className="form-two-col">
-              <TextInput
-                label={t("Tunnel name")}
-                value={tunnelName}
-                onChange={(e) => setTunnelName(e.currentTarget.value)}
-                disabled={active || !!setupBusy}
-              />
-              <TextInput
-                label={t("Hostname")}
-                placeholder="mcp.example.com"
-                value={hostname}
-                onChange={(e) => setHostname(e.currentTarget.value)}
-                disabled={active || !!setupBusy}
-              />
-            </div>
-            {validation && (
-              <Text c="red" size="sm" role="alert">
-                {validation}
-              </Text>
-            )}
-            <Button
-              w="fit-content"
-              leftSection={<Cloud size={16} />}
-              disabled={active || !!setupBusy}
-              onClick={requestTunnel}
-            >
-              {t("Create tunnel and DNS")}
-            </Button>
-            <Text c="dimmed" size="xs">
-              {t(
-                "This creates a Cloudflare tunnel and a DNS record in your account.",
-              )}
-            </Text>
-          </Stack>
-        )}
-      </Paper>
       <Paper withBorder p="lg">
         <Group justify="space-between">
           <div>
@@ -677,6 +711,30 @@ export function ActivityPage({
 }) {
   const [search, setSearch] = useState("");
   const [outcome, setOutcome] = useState("all");
+  if (status?.activityState === "unavailable" && !calls.length && !error)
+    return (
+      <Stack gap="lg">
+        <SectionHead title={t("Activity")} />
+        <Paper withBorder>
+          <Empty
+            icon={<AlertCircle size={24} />}
+            title={t("Tool history unavailable")}
+            detail={t(
+              "This Core can run tools, but does not record tool-call history. You can still connect and use it.",
+            )}
+          >
+            {status.activityMessage && (
+              <details>
+                <summary>{t("Details")}</summary>
+                <Text size="sm" c="dimmed" mt="xs" maw={460}>
+                  {t(status.activityMessage)}
+                </Text>
+              </details>
+            )}
+          </Empty>
+        </Paper>
+      </Stack>
+    );
   const filtered = calls.filter(
     (call) =>
       call.tool.toLowerCase().includes(search.toLowerCase()) &&
@@ -686,9 +744,7 @@ export function ActivityPage({
     <Stack gap="lg">
       <SectionHead
         title={t("Activity")}
-        detail={t(
-          "Real tool calls from your running workspace. Latest 200 calls.",
-        )}
+        detail={t("The last 200 tool calls for this workspace.")}
       >
         <Badge variant="light" size="lg">
           {filtered.length} / {calls.length}
@@ -1015,6 +1071,7 @@ export function SettingsPage({
   coreAvailable,
   rollbackAvailable,
   cloudflaredAvailable,
+  connectorSetup,
   run,
   busy,
   maintenanceBusy,
@@ -1034,6 +1091,7 @@ export function SettingsPage({
   coreAvailable: boolean | null;
   rollbackAvailable?: boolean;
   cloudflaredAvailable: boolean | null;
+  connectorSetup?: ReactNode;
   run: RunAction;
   busy: string;
   maintenanceBusy: string;
@@ -1085,10 +1143,7 @@ export function SettingsPage({
   }
   return (
     <Stack gap="xl">
-      <SectionHead
-        title={t("Preferences")}
-        detail={t("Make this workspace feel like yours.")}
-      />
+      <Title order={1}>{t("Preferences")}</Title>
       <Paper withBorder p="xl">
         <div className="settings-row">
           <div>
@@ -1164,7 +1219,7 @@ export function SettingsPage({
             <Terminal size={22} />
           </div>
           <div>
-            <Title order={3} size="h4">
+            <Title order={2} size="h4">
               {t("Managed core")}
             </Title>
             <Text size="sm" c="dimmed">
@@ -1307,18 +1362,8 @@ export function SettingsPage({
             )}
           </Badge>
         </Group>
-        {available && cloudflaredAvailable === false && (
-          <Button
-            variant="subtle"
-            size="xs"
-            onClick={() =>
-              void run("open-cloudflare-help", () =>
-                api.openSetupHelp("cloudflare"),
-              )
-            }
-          >
-            {t("Cloudflare installation instructions")}
-          </Button>
+        {connectorSetup && (
+          <div className="install-in-settings">{connectorSetup}</div>
         )}
       </Paper>
       {workspace && (

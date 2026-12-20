@@ -143,6 +143,123 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("workspace receipts during interrupted refresh", () => {
+  async function click(name: string) {
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name })),
+    );
+  }
+
+  it("never copies the previous port after editing the same workspace", async () => {
+    snapshot = fixtureSnapshot({ stopped: true });
+    // Rust keeps the local address, even for a stopped workspace.
+    const old = "http://127.0.0.1:8765/mcp";
+    snapshot.statuses[0].localEndpoint = old;
+    await mount();
+    await navigate("Connections");
+    await click("Edit workspace");
+    fireEvent.change(screen.getByRole("textbox", { name: "Port" }), {
+      target: { value: "8998" },
+    });
+    invoke.mockImplementation((command, args) =>
+      command === "snapshot"
+        ? Promise.reject(new Error("Refresh failed"))
+        : defaultInvoke(command, args),
+    );
+    await click("Save changes");
+    expect(snapshot.workspaces[0].port).toBe(8998);
+    expect(screen.queryByText(old)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Copy endpoint" }),
+    ).toBeDisabled();
+    expect(clipboard).not.toHaveBeenCalled();
+    snapshot.statuses[0].localEndpoint = "http://127.0.0.1:8998/mcp";
+    invoke.mockImplementation(defaultInvoke);
+    await click("Retry");
+    await click("Copy endpoint");
+    expect(clipboard).toHaveBeenCalledExactlyOnceWith(
+      "http://127.0.0.1:8998/mcp",
+    );
+  });
+
+  it("uses the confirmed start status in the creation wizard before polling recovers", async () => {
+    const saved = fixtureSnapshot({ stopped: true });
+    snapshot = fixtureSnapshot({ empty: true });
+    await mount();
+    await click("Create your first workspace");
+    fireEvent.change(screen.getByLabelText(/Folder path/), {
+      target: { value: saved.workspaces[0].path },
+    });
+    await click("Review local setup");
+    const slow = deferred<Snapshot>();
+    invoke.mockImplementation((command, args) => {
+      if (command === "save_workspace") {
+        snapshot = saved;
+        return Promise.resolve(saved.workspaces[0]);
+      }
+      if (command === "snapshot") return slow.promise;
+      return defaultInvoke(command, args);
+    });
+    await click("Create and start");
+    expect(
+      screen.getByRole("button", { name: "Stop workspace" }),
+    ).toBeEnabled();
+    await act(async () => slow.reject(new Error("Refresh failed")));
+    expect(
+      screen.queryByRole("button", { name: "Start workspace" }),
+    ).toBeNull();
+    await click("Copy endpoint");
+    expect(clipboard).toHaveBeenCalledExactlyOnceWith(
+      "http://127.0.0.1:8765/mcp",
+    );
+    expect(count("start_workspace")).toBe(1);
+  });
+
+  it("drops a confirmed removal immediately and ignores an older poll", async () => {
+    snapshot = fixtureSnapshot({ stopped: true });
+    addSecondWorkspace();
+    await mount();
+    snapshot.workspaces.reverse();
+    await tick(4000);
+    expect(
+      screen.getByRole("heading", { name: "Atlas workspace" }),
+    ).toBeVisible();
+    await navigate("Connections");
+    await click("Remove workspace");
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Remove this workspace?" }),
+    );
+    const stale = structuredClone(snapshot);
+    const before = deferred<Snapshot>();
+    const after = deferred<Snapshot>();
+    invoke.mockImplementation((command, args) =>
+      command === "snapshot"
+        ? count("delete_workspace")
+          ? after.promise
+          : before.promise
+        : defaultInvoke(command, args),
+    );
+    await tick(4000);
+    await click("Remove");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Birch workspace" }),
+    ).toBeVisible();
+    await act(async () => after.reject(new Error("Refresh failed")));
+    await act(async () => before.resolve(stale));
+    expect(
+      screen.getByRole("textbox", { name: "Choose workspace" }),
+    ).toHaveValue("Birch workspace");
+    expect(screen.queryByText("Atlas workspace")).toBeNull();
+    expect(count("delete_workspace")).toBe(1);
+    invoke.mockImplementation(defaultInvoke);
+    await click("Retry");
+    expect(
+      screen.getByRole("heading", { name: "Birch workspace" }),
+    ).toBeVisible();
+  });
+});
+
 describe("desktop interrupted and delayed IPC flows", () => {
   it("discloses clipping when incremental output exceeds the UI log buffer", async () => {
     let reads = 0;
@@ -1003,6 +1120,43 @@ describe("saved drafts and accessible history", () => {
       expect(count("setup_named_tunnel")).toBe(0);
     },
   );
+
+  it("preserves DNS drafts through status polls but drops confirmation on a route change", async () => {
+    snapshot = fixtureSnapshot({ stopped: true, tunnelFailure: true });
+    await mount();
+    await navigate("Connections");
+    const hostname = () => screen.getByLabelText("Hostname");
+    fireEvent.change(hostname(), { target: { value: "draft.example.test" } });
+    snapshot.statuses[0].checkedAt = "2026-12-19T05:00:00Z";
+    await tick(4000);
+    expect(hostname()).toHaveValue("draft.example.test");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create tunnel and DNS" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("draft.example.test");
+    snapshot.workspaces[0].publicUrl = "https://updated.example.test";
+    await tick(4000);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(hostname()).toHaveValue("updated.example.test");
+    expect(count("setup_named_tunnel")).toBe(0);
+  });
+
+  it("keeps generated tunnel names within the manager limit and accepts saved underscores", async () => {
+    snapshot = fixtureSnapshot({ stopped: true, tunnelFailure: true });
+    const workspace = snapshot.workspaces[0];
+    workspace.name = "A".repeat(90);
+    workspace.tunnelName = "";
+    await mount();
+    await navigate("Connections");
+    expect(screen.getByLabelText("Tunnel name")).toHaveValue("a".repeat(63));
+    workspace.tunnelName = "my_saved_tunnel";
+    await tick(4000);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create tunnel and DNS" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("my_saved_tunnel");
+    expect(count("setup_named_tunnel")).toBe(0);
+  });
 
   it("does not restore a tunnel confirmation's focus after its page is removed", async () => {
     snapshot = fixtureSnapshot({ stopped: true, tunnelFailure: true });

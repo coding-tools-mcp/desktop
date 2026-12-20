@@ -12,6 +12,7 @@ type FixtureOptions = {
   empty?: boolean;
   stopped?: boolean;
   tunnelFailure?: boolean;
+  confirmConnector?: boolean;
   errors?: Record<string, string>;
   delays?: Record<string, number>;
   heldCommands?: string[];
@@ -23,6 +24,7 @@ export async function mockDesktop(page: Page, options: FixtureOptions = {}) {
       initialCalls,
       runningStatus,
       initialErrors,
+      confirmConnector,
       delays,
       heldCommands,
     }) => {
@@ -83,6 +85,10 @@ export async function mockDesktop(page: Page, options: FixtureOptions = {}) {
             const saved = {
               ...workspace,
               id: workspace.id || "created-workspace",
+              tokenConfigured:
+                workspace.tokenConfigured ||
+                !!(args?.secrets as { cloudflareToken?: string })
+                  ?.cloudflareToken,
               port: workspace.port || 8766,
             };
             state.snapshot.workspaces = [
@@ -131,6 +137,12 @@ export async function mockDesktop(page: Page, options: FixtureOptions = {}) {
             ];
             return structuredClone(next);
           }
+          if (command === "install_cloudflared") {
+            if (!confirmConnector) return false;
+            state.snapshot.cloudflaredAvailable = true;
+            return true;
+          }
+          if (command === "open_setup_help") return null;
           if (command === "install_core") {
             state.snapshot.coreAvailable = true;
             return `TEST FIXTURE: Core ${String(args?.version)} installed`;
@@ -218,6 +230,7 @@ export async function mockDesktop(page: Page, options: FixtureOptions = {}) {
       initialCalls: options.activity ?? fixtureCalls,
       runningStatus: fixtureStatus,
       initialErrors: options.errors ?? {},
+      confirmConnector: options.confirmConnector ?? true,
       delays: options.delays ?? {},
       heldCommands: options.heldCommands ?? [],
     },

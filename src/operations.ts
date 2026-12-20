@@ -5,7 +5,13 @@ export interface Operation {
 }
 
 export const isMaintenance = ({ key }: Operation) =>
-  ["install", "rollback", "cloudflare-login", "tunnel-setup"].includes(key);
+  [
+    "install",
+    "install-connector",
+    "rollback",
+    "cloudflare-login",
+    "tunnel-setup",
+  ].includes(key);
 
 export function blockingOperation(
   pending: readonly Operation[],

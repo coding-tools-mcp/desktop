@@ -13,6 +13,11 @@ describe("operation admission", () => {
       { key: "stop", workspaceId: "atlas" },
     ],
     [{ key: "install" }, { key: "rollback" }],
+    [{ key: "install-connector" }, { key: "install" }],
+    [
+      { key: "install-connector" },
+      { key: "cloudflare-login", workspaceId: "birch" },
+    ],
     [{ key: "install" }, { key: "cloudflare-login", workspaceId: "birch" }],
     [
       { key: "tunnel-setup", workspaceId: "atlas" },

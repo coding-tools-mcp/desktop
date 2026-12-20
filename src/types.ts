@@ -74,6 +74,7 @@ export interface Snapshot {
   coreAvailable: boolean;
   rollbackAvailable?: boolean;
   cloudflaredAvailable: boolean;
+  cloudflaredInstallVersion?: string | null;
 }
 export interface Diagnostic {
   level: "ok" | "warning" | "error";
@@ -102,6 +103,20 @@ export const blankWorkspace = (): Workspace => ({
   credentialsFile: "",
   tokenConfigured: false,
 });
+export const usesCloudflare = (access: Access) =>
+  access === "quick" || access === "named";
+
+export function needsRoute(w: Workspace, newToken = "") {
+  if (w.access === "frp") return !w.publicUrl.trim();
+  return (
+    w.access === "named" &&
+    (!w.publicUrl.trim() ||
+      (!newToken.trim() &&
+        !w.tokenConfigured &&
+        !(w.tunnelName.trim() && w.credentialsFile.trim())))
+  );
+}
+
 export const isActive = (s?: Status) =>
   !!s &&
   (s.cleanupPending ||

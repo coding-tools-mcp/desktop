@@ -79,6 +79,13 @@ describe("Connections endpoint layout scope", () => {
           expect(getComputedStyle(card).flexGrow).toBe("1");
           expect(actions).toHaveClass("connection-config-actions");
           expect(getComputedStyle(actions).flexShrink).toBe("0");
+          if (!tunnelFailure && endpoint === grid.children[1]) {
+            expect(actions).toHaveTextContent(
+              t("Public access requires authentication."),
+            );
+            expect(endpoint.querySelectorAll("button")).toHaveLength(0);
+            continue;
+          }
           expect(
             within(actions as HTMLElement).getByRole("button", {
               name: t("Copy config"),
@@ -92,7 +99,7 @@ describe("Connections endpoint layout scope", () => {
         }
         expect(
           grid.children[1].lastElementChild!.querySelectorAll("button"),
-        ).toHaveLength(tunnelFailure ? 3 : 2);
+        ).toHaveLength(tunnelFailure ? 3 : 0);
         expect(grid.nextElementSibling).toHaveClass(
           "connection-authentication",
         );

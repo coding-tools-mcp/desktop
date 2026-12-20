@@ -7,7 +7,7 @@ Types (camelCase):
 - Settings: { language: 'en'|'zh', closeToTray: boolean }
 - Status: { workspaceId: string, state: 'stopped'|'starting'|'running'|'error'|'stopping', pid: number|null, cleanupPending: boolean, portReleasePending: boolean, localState: string, publicState: string, localMessage: string, publicMessage: string, localEndpoint: string, publicEndpoint: string, cpuPercent: number, memoryBytes: number, uptimeSeconds: number, checkedAt: string, publicCheckedAt: string|null, coreVersion: string, activityState: 'available'|'unavailable'|'unknown', activityMessage: string }
 - Activity: { id: string, tool: string, startedAt: string, finishedAt: string|null, outcome: string, durationMs: number|null, errorCategory: string|null, runtimeId: string }
-- Snapshot: { workspaces: Workspace[], statuses: Status[], settings: Settings, migrationNotice: string|null, coreAvailable: boolean, rollbackAvailable: boolean, cloudflaredAvailable: boolean }
+- Snapshot: { workspaces: Workspace[], statuses: Status[], settings: Settings, migrationNotice: string|null, coreAvailable: boolean, rollbackAvailable: boolean, cloudflaredAvailable: boolean, cloudflaredInstallVersion: string|null }
 - Diagnostic: { level: 'ok'|'warning'|'error', name: string, message: string }
 - Logs: { text: string, cursor: number, truncated: boolean }
 
@@ -29,6 +29,7 @@ Commands:
 - open_workspace({ id }) -> null
 - install_core({ version: string }) -> string (uses uv to install exactly coding-tools-mcp==VERSION in versioned private venv, probes it before switching; UI explicit Install button)
 - rollback_core() -> string (switch to previous verified environment, does not restart running services)
+- install_cloudflared() -> boolean (native confirmation required; false on cancel, true when ready, rejects on failure). No caller-supplied URL, version, path or arguments. A null cloudflaredInstallVersion means manual installation only. Read a new snapshot after installation; this does not start or configure a tunnel.
 - cloudflare_login() -> string (explicit UI action; launches cloudflared browser authorization, output/error returned)
 - setup_named_tunnel({ id, name: string, hostname: string }) -> Workspace (explicit UI action requiring confirmation that it creates tunnel+DNS; saves reusable local credentials)
 - quit_app() -> null (stops managed services then exits; UI should warn if any services running)

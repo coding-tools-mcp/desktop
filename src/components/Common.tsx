@@ -247,29 +247,28 @@ export function EndpointCard({
       p="lg"
       withBorder
     >
-      <Group justify="space-between" align="start">
+      <div className="endpoint-heading">
         <div className="endpoint-icon">
-          {isPublic ? <ArrowUpRight size={21} /> : <Monitor size={21} />}
+          {isPublic ? <ArrowUpRight size={20} /> : <Monitor size={20} />}
         </div>
+        <Text fw={650}>{t(isPublic ? "Public access" : "Local service")}</Text>
         <StateBadge
           state={isPublic && access === "local" ? "disabled" : state}
           t={t}
         />
-      </Group>
-      <Text fw={650} mt="md">
-        {t(isPublic ? "Public access" : "Local service")}
-      </Text>
-      <Text c="dimmed" size="xs" mt={3}>
-        {t(isPublic ? "External clients" : "On this device")}
-      </Text>
+      </div>
       {endpoint ? (
         <div className="endpoint-url mono">{endpoint}</div>
       ) : (
         <Text size="sm" c="dimmed" mt="md" className="endpoint-placeholder">
           {t(
             isPublic
-              ? "No public endpoint. Your workspace is only accessible on this device."
-              : "Start your workspace to connect an MCP client.",
+              ? access === "local"
+                ? "This workspace has no public address. Use a tunnel or proxy to connect from another device."
+                : "There’s no public address yet. Check the access settings and connector status."
+              : status
+                ? "Start your workspace to connect an MCP client."
+                : "Refresh status to see the current address.",
           )}
         </Text>
       )}
@@ -283,16 +282,18 @@ export function EndpointCard({
           {t(message)}
         </Text>
       )}
-      <Group mt="lg">
-        <Button
-          size="xs"
-          variant="light"
-          disabled={!endpoint || busy}
-          onClick={() => endpoint && onCopy(endpoint)}
-        >
-          {t("Copy endpoint")}
-        </Button>
-        {isPublic && onConfigure && (
+      <Group className="endpoint-actions" gap="xs">
+        {(!isPublic || endpoint || (!onConfigure && access !== "local")) && (
+          <Button
+            size="xs"
+            variant="light"
+            disabled={!endpoint || busy}
+            onClick={() => endpoint && onCopy(endpoint)}
+          >
+            {t("Copy endpoint")}
+          </Button>
+        )}
+        {onConfigure && (
           <Button
             size="xs"
             variant="subtle"
@@ -300,7 +301,7 @@ export function EndpointCard({
             onClick={onConfigure}
             rightSection={<ArrowUpRight size={13} />}
           >
-            {t("Configure access")}
+            {t(isPublic ? "Configure access" : "Connect a client")}
           </Button>
         )}
       </Group>

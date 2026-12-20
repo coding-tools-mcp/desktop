@@ -1,5 +1,82 @@
 export type Language = "en" | "zh";
 const zh: Record<string, string> = {
+  "Installing cloudflared…": "正在安装 cloudflared…",
+  "Cloudflare needs cloudflared": "请先安装 Cloudflare 连接器",
+  "Desktop downloads and verifies the official release for this app only. Installing it does not open a tunnel.":
+    "仅为本应用下载并校验官方版本。安装不会开启隧道。",
+  "Install the connector on this computer. Desktop checks for it automatically.":
+    "请在这台电脑上手动安装连接器，应用会自动检测。",
+  "Install cloudflared": "安装 cloudflared",
+  "Use the Cloudflare installation instructions for this platform.":
+    "请按 Cloudflare 官方说明在此平台手动安装。",
+  "Could not read the CA bundle in SSL_CERT_FILE":
+    "无法读取 SSL_CERT_FILE 指定的证书文件。请检查该设置或手动安装 cloudflared。",
+  "Could not download cloudflared. Check your connection or install it manually.":
+    "无法下载 cloudflared，请检查网络或手动安装。",
+  "The cloudflared download is too large. Nothing was installed.":
+    "cloudflared 下载文件过大，已取消安装。",
+  "Cloudflare download failed verification. Nothing was installed.":
+    "Cloudflare 文件校验失败，已取消安装。",
+  "Could not unpack cloudflared. Nothing was installed.":
+    "无法解压 cloudflared，已取消安装。",
+  "Connect a project to your MCP client": "让 MCP 客户端访问你的项目",
+  "Desktop runs a server for each folder you choose. Start locally without a Cloudflare account.":
+    "每个项目文件夹都有独立的服务。只在本机使用，不需要 Cloudflare 账号。",
+  "Window controls": "窗口控制",
+  "Public access requires authentication.": "公网访问必须启用身份验证。",
+  "MCP server": "MCP 服务",
+  "Core is installed on this computer.": "这台电脑已安装核心程序。",
+  "Download Core with its own Python runtime, or choose an existing program in the next step.":
+    "下载核心程序及其专用的 Python 环境，或在下一步选择已有程序。",
+  "Project folder": "项目文件夹",
+  "A workspace links one folder to one server. You can change its permissions later.":
+    "选择一个文件夹作为工作区。以后也可以更改权限。",
+  "Once the server starts, copy its address or JSON configuration from Connections.":
+    "启动服务后，前往「连接」复制服务地址或 JSON 配置。",
+  "Finish setup": "继续设置",
+  "You can start the local service now. For public access, install cloudflared in Connections.":
+    "现在就能启动本机服务。如需公网访问，请到「连接」安装 cloudflared。",
+  "Enter your permanent HTTPS address before saving. You can set up the tunnel later in Connections.":
+    "请先填写固定的 HTTPS 地址再保存。隧道可以稍后到「连接」设置。",
+  "Public address must be an HTTPS origin with no path, credentials, query or fragment":
+    "请输入 HTTPS 域名，不要附加路径、账号、密码、查询参数或锚点。",
+  "Enter an HTTPS origin such as https://mcp.example.com":
+    "请输入 HTTPS 地址，例如 https://mcp.example.com。",
+  "Pick the project folder, not your entire home directory.":
+    "请选择一个项目文件夹，不要选整个用户主目录。",
+  "Only apps on this device can connect. You can change access later.":
+    "仅本机应用可以连接。以后也可以更改访问方式。",
+  "Have a tunnel? Enter its HTTPS address and token. Otherwise, save first and finish in Connections.":
+    "已有隧道？填写 HTTPS 地址和令牌。还没有的话，先保存，再到「连接」设置。",
+  "Optional if you’ll create a tunnel in Connections.":
+    "如果打算在「连接」里新建隧道，这里可以留空。",
+  "Safe allows file edits but restricts network commands and inline scripts. It is not read-only.":
+    "安全模式限制联网命令和内联脚本，但仍允许修改文件，并非只读。",
+  "Trusted allows network requests and inline scripts. Only use it with projects and clients you trust.":
+    "信任模式允许联网和运行内联脚本。请只用于你信任的项目和客户端。",
+  "Which folder should your client use?": "允许客户端访问哪个文件夹？",
+  "File edits allowed. No public address.": "允许修改文件，不开放公网访问。",
+  "Review local setup": "直接确认本机设置",
+  "Who can connect?": "允许谁连接？",
+  "Check your settings": "确认工作区设置",
+  "Go back to enter your proxy’s HTTPS address. You can also save now and edit it later.":
+    "请返回填写代理的 HTTPS 地址。也可以先保存，稍后编辑。",
+  "Save this workspace first, then set up your domain and tunnel in Connections. Nothing will start yet.":
+    "先保存工作区，再到「连接」设置域名和隧道。保存后不会自动启动。",
+  "When running, this server accepts connections from apps on this computer without sign-in.":
+    "服务启动后，本机上的应用无需登录就能连接。",
+  "Copy the address into your MCP client, or use Copy config for JSON.":
+    "把服务地址填入 MCP 客户端。需要 JSON 时，选择「复制配置」。",
+  "Use your own domain. If you already have a tunnel token, add it in Edit workspace instead.":
+    "绑定自己的域名。如果已有隧道令牌，请改到「编辑工作区」中填写。",
+  "Choose Edit workspace and enter the HTTPS address of your proxy to finish setup.":
+    "选择「编辑工作区」，输入代理的 HTTPS 地址即可完成设置。",
+  "The last 200 tool calls for this workspace.":
+    "此工作区最近的 200 次工具调用。",
+  "This workspace has no public address. Use a tunnel or proxy to connect from another device.":
+    "此工作区没有公网地址。若要从其他设备连接，请设置隧道或代理。",
+  "There’s no public address yet. Check the access settings and connector status.":
+    "暂时没有公网地址，请检查访问设置和连接器状态。",
   "Install core": "安装核心",
   "First setup needs internet to download the Core and, if needed, Python.":
     "首次设置需要联网下载核心，并在需要时下载 Python。",
@@ -147,6 +224,7 @@ const zh: Record<string, string> = {
     "日志已截断或重新开始，正在显示最新可用片段。",
   "After restarting or upgrading the core, reconnect your MCP client. If authorization fails, remove this server's saved authorization in the client and sign in again using the password from Show credentials.":
     "重启或升级核心后，请重新连接 MCP 客户端。如果授权失败，请移除该服务器在客户端中的已保存授权，并使用“显示凭据”中的密码重新登录。",
+  Details: "详情",
   "Tool history unavailable": "工具调用历史不可用",
   "This core build does not expose tool-call history. Install an event-capable official core and select its executable in Settings. No calls are fabricated.":
     "此核心版本不提供工具调用历史。请安装支持事件日志的官方核心，并在设置中选择其可执行文件。应用不会生成虚假调用数据。",
@@ -171,8 +249,6 @@ const zh: Record<string, string> = {
     "配置可能包含凭据，请妥善保管。",
   "Enter a tunnel name and a valid hostname.": "请输入隧道名称和有效的主机名。",
   "No checks returned": "没有返回检查结果",
-  "Real tool calls from your running workspace. Latest 200 calls.":
-    "来自工作区的真实工具调用，显示最近 200 条。",
   "Run checks again or inspect the runtime logs.":
     "请重新检查，或查看运行日志。",
   "Showing the most recent log output.": "正在显示最近的日志。",
@@ -189,17 +265,11 @@ const zh: Record<string, string> = {
   Diagnostics: "诊断",
   Settings: "设置",
   WORKSPACE: "工作区",
-  "CONTROL ROOM": "控制中心",
-  "Local-first. Ready for your tools.": "本地优先，连接你的工具。",
-  "Your code. Your machine.": "你的代码，你的设备。",
   "New workspace": "新建工作区",
   "Add workspace": "添加工作区",
   "Choose workspace": "选择工作区",
   "No workspaces yet": "尚无工作区",
   "Create your first workspace": "创建第一个工作区",
-  "Connect your code to your AI tools.": "把代码连接到你的 AI 工具。",
-  "Choose a folder, start a local service, and connect your favorite MCP client. Your files stay on your machine.":
-    "选择文件夹、启动本地服务，并连接 MCP 客户端。文件保留在你的设备上。",
   "Get started": "开始设置",
   "Desktop backend unavailable": "桌面后端不可用",
   "Browser preview only. No services are running here. Open the desktop app to create and manage real workspaces.":
@@ -226,10 +296,6 @@ const zh: Record<string, string> = {
   "Local service": "本地服务",
   "Public access": "公网访问",
   "Local only": "仅本地",
-  "On this device": "此设备",
-  "External clients": "外部客户端",
-  "No public endpoint. Your workspace is only accessible on this device.":
-    "未配置公网端点。此工作区仅可在这台设备上访问。",
   "Configure access": "配置访问",
   "Copy endpoint": "复制端点",
   "Copy config": "复制配置",
@@ -275,8 +341,6 @@ const zh: Record<string, string> = {
   "Stop this workspace before changing its configuration.":
     "请先停止工作区，再修改配置。",
   "Access and authentication": "访问与身份验证",
-  "Local and public connections are monitored independently.":
-    "本地和公网连接分别监控。",
   "Local service remains available. Fix the tunnel without restarting your tools.":
     "本地服务仍然可用。可以修复隧道，无需重启工具。",
   "Retry tunnel": "重试隧道",
@@ -284,8 +348,6 @@ const zh: Record<string, string> = {
   "This URL changes after a restart. Use a named tunnel for a stable address and browser authentication.":
     "重启后地址会改变。固定地址和浏览器认证请使用命名隧道。",
   "Stable Cloudflare tunnel": "稳定的 Cloudflare 隧道",
-  "Use your domain with a reusable tunnel and browser-based OAuth.":
-    "使用自己的域名、可复用的隧道以及浏览器 OAuth 认证。",
   "Authorize Cloudflare": "授权 Cloudflare",
   "Create tunnel and DNS": "创建隧道与 DNS",
   "Tunnel name": "隧道名称",
@@ -323,8 +385,6 @@ const zh: Record<string, string> = {
     "适用于使用 HTTP Basic 认证登录的客户端。",
   "Permission mode": "权限模式",
   "Allow tools to modify files": "允许工具修改文件",
-  "Safe mode allows file edits with stricter execution checks. Only enable trusted mode for code you trust.":
-    "安全模式允许编辑文件，并进行更严格的执行检查。仅对可信代码启用信任模式。",
   "Public HTTPS URL": "公网 HTTPS 地址",
   "OAuth password": "OAuth 密码",
   "Cloudflare tunnel token": "Cloudflare 隧道令牌",
@@ -333,15 +393,9 @@ const zh: Record<string, string> = {
   "0 selects an available port": "0 表示自动选择可用端口",
   Advanced: "高级",
   "Review workspace": "确认工作区",
-  "Create a safe place for your tools.": "为工具建立安全的工作空间。",
-  "Choose the code folder your MCP tools can access.":
-    "选择 MCP 工具可以访问的代码文件夹。",
-  "Start local. Share when you are ready.": "先从本地开始，需要时再共享。",
-  "You can add secure public access later in Connections.":
-    "稍后可在“连接”中添加安全公网访问。",
-  "Your workspace is ready to create.": "工作区已准备好创建。",
   "Create and start": "创建并启动",
   "Workspace created": "工作区已创建",
+  "Refresh status to see the current address.": "刷新状态后即可查看当前地址。",
   "Start your workspace to connect an MCP client.":
     "启动工作区以连接 MCP 客户端。",
   Done: "完成",
@@ -368,7 +422,6 @@ const zh: Record<string, string> = {
   "Redacted report. Review the file before sharing.":
     "报告已做脱敏处理，分享前请检查文件。",
   Preferences: "偏好设置",
-  "Make this workspace feel like yours.": "按你的习惯设置应用。",
   Language: "语言",
   Appearance: "外观",
   Light: "浅色",
@@ -392,15 +445,7 @@ const zh: Record<string, string> = {
   "All running workspaces will be stopped.": "所有运行中的工作区都将停止。",
   Quit: "退出",
   "Check your setup": "检查设置",
-  "1. Choose your code": "1. 选择代码",
-  "2. Start locally": "2. 本地启动",
-  "3. Connect a client": "3. 连接客户端",
-  "No account needed": "无需账户",
-  "Safe mode by default": "默认安全模式",
-  "Standard MCP protocol": "标准 MCP 协议",
   "Connect a client": "连接客户端",
-  "Use the local endpoint or copy the client configuration. Public access is optional.":
-    "使用本地端点或复制客户端配置。公网访问为可选项。",
   "Set up a Core before starting a workspace.": "请先配置核心，再启动工作区。",
   "Install recommended Core": "安装推荐版本",
   "Choose a Core to start this workspace": "选择用于启动工作区的核心",
@@ -440,18 +485,12 @@ const zh: Record<string, string> = {
     "将配置粘贴到兼容 MCP 的客户端中。此配置仅反映已保存的设置。",
   "View configuration": "查看配置",
   Close: "关闭",
-  "Use an existing tunnel token, or save this workspace and authorize Cloudflare below.":
-    "使用现有隧道令牌，或保存工作区后在下方授权 Cloudflare。",
   "Managed by external proxy": "由外部代理管理",
   "FRP / existing HTTPS proxy": "FRP / 现有 HTTPS 代理",
   "Configure and run your external proxy separately. Desktop verifies the public endpoint.":
     "请单独配置并运行外部代理，桌面应用会验证公网端点。",
   "Credentials file": "凭据文件",
   "Status unavailable": "状态不可用",
-  "Getting started": "快速开始",
-  "Built for your workflow": "为你的工作流程而生",
-  "Connect locally first, then choose how you share.":
-    "先连接本地，再选择共享方式。",
   "No telemetry data": "暂无遥测数据",
   "Secrets stay in your local desktop configuration. Never paste them into issue reports.":
     "密钥保存在本机桌面配置中，请勿粘贴到问题报告。",
