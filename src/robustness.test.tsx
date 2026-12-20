@@ -143,6 +143,123 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("workspace receipts during interrupted refresh", () => {
+  async function click(name: string) {
+    await act(async () =>
+      fireEvent.click(screen.getByRole("button", { name })),
+    );
+  }
+
+  it("never copies the previous port after editing the same workspace", async () => {
+    snapshot = fixtureSnapshot({ stopped: true });
+    // Rust keeps the local address, even for a stopped workspace.
+    const old = "http://127.0.0.1:8765/mcp";
+    snapshot.statuses[0].localEndpoint = old;
+    await mount();
+    await navigate("Connections");
+    await click("Edit workspace");
+    fireEvent.change(screen.getByRole("textbox", { name: "Port" }), {
+      target: { value: "8998" },
+    });
+    invoke.mockImplementation((command, args) =>
+      command === "snapshot"
+        ? Promise.reject(new Error("Refresh failed"))
+        : defaultInvoke(command, args),
+    );
+    await click("Save changes");
+    expect(snapshot.workspaces[0].port).toBe(8998);
+    expect(screen.queryByText(old)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Copy endpoint" }),
+    ).toBeDisabled();
+    expect(clipboard).not.toHaveBeenCalled();
+    snapshot.statuses[0].localEndpoint = "http://127.0.0.1:8998/mcp";
+    invoke.mockImplementation(defaultInvoke);
+    await click("Retry");
+    await click("Copy endpoint");
+    expect(clipboard).toHaveBeenCalledExactlyOnceWith(
+      "http://127.0.0.1:8998/mcp",
+    );
+  });
+
+  it("uses the confirmed start status in the creation wizard before polling recovers", async () => {
+    const saved = fixtureSnapshot({ stopped: true });
+    snapshot = fixtureSnapshot({ empty: true });
+    await mount();
+    await click("Create your first workspace");
+    fireEvent.change(screen.getByLabelText(/Folder path/), {
+      target: { value: saved.workspaces[0].path },
+    });
+    await click("Review local setup");
+    const slow = deferred<Snapshot>();
+    invoke.mockImplementation((command, args) => {
+      if (command === "save_workspace") {
+        snapshot = saved;
+        return Promise.resolve(saved.workspaces[0]);
+      }
+      if (command === "snapshot") return slow.promise;
+      return defaultInvoke(command, args);
+    });
+    await click("Create and start");
+    expect(
+      screen.getByRole("button", { name: "Stop workspace" }),
+    ).toBeEnabled();
+    await act(async () => slow.reject(new Error("Refresh failed")));
+    expect(
+      screen.queryByRole("button", { name: "Start workspace" }),
+    ).toBeNull();
+    await click("Copy endpoint");
+    expect(clipboard).toHaveBeenCalledExactlyOnceWith(
+      "http://127.0.0.1:8765/mcp",
+    );
+    expect(count("start_workspace")).toBe(1);
+  });
+
+  it("drops a confirmed removal immediately and ignores an older poll", async () => {
+    snapshot = fixtureSnapshot({ stopped: true });
+    addSecondWorkspace();
+    await mount();
+    snapshot.workspaces.reverse();
+    await tick(4000);
+    expect(
+      screen.getByRole("heading", { name: "Atlas workspace" }),
+    ).toBeVisible();
+    await navigate("Connections");
+    await click("Remove workspace");
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Remove this workspace?" }),
+    );
+    const stale = structuredClone(snapshot);
+    const before = deferred<Snapshot>();
+    const after = deferred<Snapshot>();
+    invoke.mockImplementation((command, args) =>
+      command === "snapshot"
+        ? count("delete_workspace")
+          ? after.promise
+          : before.promise
+        : defaultInvoke(command, args),
+    );
+    await tick(4000);
+    await click("Remove");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Birch workspace" }),
+    ).toBeVisible();
+    await act(async () => after.reject(new Error("Refresh failed")));
+    await act(async () => before.resolve(stale));
+    expect(
+      screen.getByRole("textbox", { name: "Choose workspace" }),
+    ).toHaveValue("Birch workspace");
+    expect(screen.queryByText("Atlas workspace")).toBeNull();
+    expect(count("delete_workspace")).toBe(1);
+    invoke.mockImplementation(defaultInvoke);
+    await click("Retry");
+    expect(
+      screen.getByRole("heading", { name: "Birch workspace" }),
+    ).toBeVisible();
+  });
+});
+
 describe("desktop interrupted and delayed IPC flows", () => {
   it("discloses clipping when incremental output exceeds the UI log buffer", async () => {
     let reads = 0;
